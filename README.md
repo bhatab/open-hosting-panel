@@ -82,11 +82,11 @@ Run the published image with persistent storage:
 
 ```sh
 docker volume create open-hosting-panel-data
-docker run -d --name open-hosting-panel \\
-  --read-only --tmpfs /tmp:rw,nosuid,size=64m,mode=1777 \\
-  --cap-drop=ALL --security-opt no-new-privileges:true \\
-  -p 127.0.0.1:8080:8080 -e PANEL_SECURE_COOKIES=true \\
-  -v open-hosting-panel-data:/data --restart unless-stopped \\
+docker run -d --name open-hosting-panel \
+  --read-only --tmpfs /tmp:rw,nosuid,size=64m,mode=1777 \
+  --cap-drop=ALL --security-opt no-new-privileges:true \
+  -p 127.0.0.1:8080:8080 -e PANEL_SECURE_COOKIES=true \
+  -v open-hosting-panel-data:/data --restart unless-stopped \
   ghcr.io/bhatab/open-hosting-panel:v0.1.0
 ```
 
