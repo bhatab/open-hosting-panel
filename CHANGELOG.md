@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-21
+
+- First public release of Open Hosting Panel. Published the native installer archive and the multi-architecture GHCR image.
+
 - Replaced the TypeScript-only `lint` alias with ESLint flat configuration for API and UI source. CI and release workflows now run linting. Updated the contributor guide to match the implemented native PHP and Node.js runtimes and raised the Node.js minimum to 22.13, required by current ESLint.
 - Updated `@fastify/static` to 10.1.12 after the dependency audit reported a high-severity path traversal advisory. Added regression coverage that serves an allowed asset and checks traversal variants cannot disclose files outside the UI root. The latest full audit reports no known vulnerabilities. API tests now pass 19 cases.
 - Added coverage for HttpOnly, Secure, SameSite=Strict session cookies and login rate limiting. That test found rate-limit responses were incorrectly mapped to HTTP 500; the API now returns the intended 429 with a retry message.
