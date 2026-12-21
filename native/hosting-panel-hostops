@@ -1,0 +1,318 @@
+#!/bin/sh
+set -eu
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 077
+SITE_PARENT=/var/lib/open-hosting-panel/sites
+DATA_DIR=/var/lib/open-hosting-panel
+RUN_DIR=/var/lib/open-hosting-panel/run
+PHP_LOGS_DIR=/var/lib/open-hosting-panel/logs/php
+
+site_id() {
+  value=${1:-}
+  printf '%s\n' "$value" | grep -Eq '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$' || {
+    echo "Invalid website identifier" >&2
+    exit 64
+  }
+  SITE_ID=$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')
+  SITE_USER="h$(printf '%s' "$SITE_ID" | tr -d '-' | cut -c 1-31)"
+  SITE_ROOT="$SITE_PARENT/$SITE_ID"
+}
+
+php_pool_location() {
+  POOL_DIR=
+  for candidate in /etc/php/*/fpm/pool.d; do
+    [ -d "$candidate" ] && POOL_DIR=$candidate
+  done
+  [ -n "$POOL_DIR" ] || { echo "PHP-FPM is not installed" >&2; exit 69; }
+  PHP_VERSION=$(basename "$(dirname "$(dirname "$POOL_DIR")")")
+  PHP_SERVICE="php${PHP_VERSION}-fpm"
+  PHP_FPM_BIN="/usr/sbin/php-fpm$PHP_VERSION"
+  PHP_CONFIG="/etc/php/$PHP_VERSION/fpm/php-fpm.conf"
+  PHP_PID_FILE="/run/php/hosting-panel-$PHP_VERSION-fpm.pid"
+  [ -x "$PHP_FPM_BIN" ] && [ -f "$PHP_CONFIG" ] || { echo "PHP-FPM executable or configuration was not found" >&2; exit 69; }
+}
+
+reload_php_pool() {
+  if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl is-active --quiet "$PHP_SERVICE" || systemctl start "$PHP_SERVICE"
+    systemctl reload "$PHP_SERVICE"
+    return
+  fi
+  mkdir -p /run/php
+  if [ -f "$PHP_PID_FILE" ]; then
+    pid=$(cat "$PHP_PID_FILE" 2>/dev/null || true)
+    case "$pid" in ''|*[!0-9]*) pid= ;; esac
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      if is_php_fpm_master "$pid"; then kill -USR2 "$pid"; return; fi
+    fi
+    rm -f "$PHP_PID_FILE"
+  fi
+  # Package hooks or an external supervisor may already have started FPM
+  # with its default PID file. Reuse that master instead of starting a second
+  # one, which would collide on the distro's default socket.
+  pid=$(find_php_fpm_master || true)
+  if [ -n "$pid" ]; then kill -USR2 "$pid"; return; fi
+  "$PHP_FPM_BIN" -D -y "$PHP_CONFIG" -g "$PHP_PID_FILE"
+  attempt=0
+  while [ "$attempt" -lt 30 ]; do
+    pid=$(cat "$PHP_PID_FILE" 2>/dev/null || true)
+    case "$pid" in
+      ''|*[!0-9]*) ;;
+      *)
+        if kill -0 "$pid" 2>/dev/null; then return 0; fi
+        ;;
+    esac
+    master_pid=$(find_php_fpm_master || true)
+    if [ -n "$master_pid" ]; then return 0; fi
+    sleep 0.1
+    attempt=$((attempt + 1))
+  done
+  echo "PHP-FPM did not start with the expected PID file" >&2
+  for cmdline_file in /proc/[0-9]*/cmdline; do
+    [ -r "$cmdline_file" ] || continue
+    cmdline=$(tr '\000' ' ' < "$cmdline_file" 2>/dev/null || true)
+    case "$cmdline" in *php-fpm*) echo "$cmdline_file: $cmdline" >&2 ;; esac
+  done
+  return 1
+}
+
+is_php_fpm_master() {
+  pid=$1
+  [ -r "/proc/$pid/cmdline" ] || return 1
+  process_name=$(cat "/proc/$pid/comm" 2>/dev/null || true)
+  case "$process_name" in php-fpm*) ;; *) return 1 ;; esac
+  cmdline=$(tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+  case "$cmdline" in *"$PHP_CONFIG"*) return 0 ;; esac
+  return 1
+}
+
+find_php_fpm_master() {
+  for cmdline_file in /proc/[0-9]*/cmdline; do
+    [ -r "$cmdline_file" ] || continue
+    pid=${cmdline_file#/proc/}
+    pid=${pid%/cmdline}
+    if is_php_fpm_master "$pid"; then
+      printf '%s\n' "$pid"
+      return 0
+    fi
+  done
+  return 1
+}
+
+ensure_mariadb_running() {
+  command -v mariadb >/dev/null 2>&1 || { echo "MariaDB is not installed" >&2; exit 69; }
+  if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl is-active --quiet mariadb.service || systemctl start mariadb.service
+    return
+  fi
+  command -v mariadb-admin >/dev/null 2>&1 || { echo "MariaDB admin client is not installed" >&2; exit 69; }
+  mariadb-admin --protocol=socket --user=root ping >/dev/null 2>&1 && return
+  command -v mariadbd-safe >/dev/null 2>&1 || { echo "MariaDB server launcher is not installed" >&2; exit 69; }
+  install -d -o mysql -g mysql -m 0755 /run/mysqld
+  mariadbd-safe --user=mysql --datadir=/var/lib/mysql --socket=/run/mysqld/mysqld.sock \
+    --pid-file=/run/mysqld/mysqld.pid --bind-address=127.0.0.1 >/dev/null 2>&1 </dev/null &
+  attempt=0
+  while [ "$attempt" -lt 80 ]; do
+    mariadb-admin --protocol=socket --user=root ping >/dev/null 2>&1 && return
+    sleep 0.25
+    attempt=$((attempt + 1))
+  done
+  echo "MariaDB did not become ready without systemd" >&2
+  return 1
+}
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "hosting-panel-hostops must be invoked through the installed sudo rule" >&2
+  exit 77
+fi
+
+case "${1:-}" in
+  nginx-test)
+    [ "$#" -eq 1 ] || exit 64
+    exec /usr/sbin/nginx -t -c /etc/nginx/nginx.conf
+    ;;
+  nginx-reload)
+    [ "$#" -eq 1 ] || exit 64
+    /usr/sbin/nginx -t -c /etc/nginx/nginx.conf
+    exec /usr/sbin/nginx -s reload -c /etc/nginx/nginx.conf
+    ;;
+  site-ensure)
+    [ "$#" -eq 2 ] || exit 64
+    site_id "$2"
+    [ -d "$SITE_ROOT" ] || { echo "Website directory does not exist" >&2; exit 66; }
+    account=$(getent passwd "$SITE_USER" || true)
+    if [ -z "$account" ]; then
+      useradd --system --user-group --home-dir "$SITE_ROOT" --no-create-home --shell /usr/sbin/nologin "$SITE_USER"
+    else
+      account_home=$(printf '%s\n' "$account" | cut -d: -f6)
+      [ "$account_home" = "$SITE_ROOT" ] || { echo "Derived website account is already assigned" >&2; exit 73; }
+    fi
+    setfacl -m u:"$SITE_USER":--x,g:hosting-panel-nginx:--x "$DATA_DIR"
+    chown -R "$SITE_USER:$SITE_USER" "$SITE_ROOT"
+    chmod 0711 "$SITE_PARENT"
+    find "$SITE_ROOT" -type d -exec chmod 0750 {} +
+    find "$SITE_ROOT" -type f -exec chmod 0640 {} +
+    setfacl -R -m u:"$SITE_USER":rwX,u:hosting-panel:rwX,g:hosting-panel-nginx:r-X,o::--- "$SITE_ROOT"
+    find "$SITE_ROOT" -type d -exec setfacl -m d:u::rwx,d:u:"$SITE_USER":rwx,d:u:hosting-panel:rwx,d:g:hosting-panel-nginx:r-x,d:m::rwx,d:o::--- {} +
+    ;;
+  site-remove)
+    [ "$#" -eq 2 ] || exit 64
+    site_id "$2"
+    setfacl -x u:"$SITE_USER" "$DATA_DIR" 2>/dev/null || true
+    if getent passwd "$SITE_USER" >/dev/null; then userdel "$SITE_USER"; fi
+    ;;
+  run-site)
+    [ "$#" -ge 5 ] || exit 64
+    site_id "$2"
+    shift 2
+    [ -x /usr/sbin/runuser ] || { echo "runuser is unavailable" >&2; exit 69; }
+    exec /usr/sbin/runuser --user "$SITE_USER" -- "$@"
+    ;;
+  php-pool-ensure)
+    [ "$#" -eq 4 ] || exit 64
+    site_id "$2"
+    UPLOAD_LIMIT_MB=$3
+    EXECUTION_LIMIT_SECONDS=$4
+    case "$UPLOAD_LIMIT_MB" in ''|*[!0-9]*) echo "Invalid PHP upload limit" >&2; exit 64 ;; esac
+    case "$EXECUTION_LIMIT_SECONDS" in ''|*[!0-9]*) echo "Invalid PHP execution limit" >&2; exit 64 ;; esac
+    [ "${#UPLOAD_LIMIT_MB}" -le 4 ] && [ "$UPLOAD_LIMIT_MB" -ge 1 ] && [ "$UPLOAD_LIMIT_MB" -le 1024 ] || { echo "PHP upload limit must be from 1 to 1024 MiB" >&2; exit 64; }
+    [ "${#EXECUTION_LIMIT_SECONDS}" -le 3 ] && [ "$EXECUTION_LIMIT_SECONDS" -ge 10 ] && [ "$EXECUTION_LIMIT_SECONDS" -le 600 ] || { echo "PHP execution limit must be from 10 to 600 seconds" >&2; exit 64; }
+    getent passwd "$SITE_USER" >/dev/null || { echo "Website account has not been provisioned" >&2; exit 69; }
+    php_pool_location
+    php_fpm_bin=$PHP_FPM_BIN
+    [ -x "$php_fpm_bin" ] || { echo "PHP-FPM executable was not found" >&2; exit 69; }
+    php_config=$PHP_CONFIG
+    setfacl -m u:"$SITE_USER":--x /var/lib/open-hosting-panel/logs
+    install -d -o root -g hosting-panel -m 0750 "$PHP_LOGS_DIR"
+    setfacl -m u:"$SITE_USER":--x "$PHP_LOGS_DIR"
+    php_log_dir="$PHP_LOGS_DIR/$SITE_ID"
+    install -d -o root -g hosting-panel -m 0770 "$php_log_dir"
+    setfacl -m u:"$SITE_USER":--x "$php_log_dir"
+    setfacl -d -m u:"$SITE_USER":rw-,g::rw-,o::--- "$php_log_dir"
+    php_log_file="$php_log_dir/error.log"
+    if [ ! -e "$php_log_file" ]; then install -o root -g hosting-panel -m 0660 /dev/null "$php_log_file"; fi
+    setfacl -m u:"$SITE_USER":rw-,u:hosting-panel:rw- "$php_log_file"
+    site_tmp_dir="$RUN_DIR/$SITE_ID/tmp"
+    setfacl -m u:"$SITE_USER":--x "$RUN_DIR"
+    install -d -o "$SITE_USER" -g "$SITE_USER" -m 0700 "$site_tmp_dir"
+    pool_file="$POOL_DIR/hosting-panel-$SITE_ID.conf"
+    temp_file=$(mktemp "$POOL_DIR/.hosting-panel-$SITE_ID.XXXXXX")
+    backup_file=
+    if [ -f "$pool_file" ]; then backup_file=$(mktemp "$POOL_DIR/.hosting-panel-$SITE_ID.backup.XXXXXX"); cp -p "$pool_file" "$backup_file"; fi
+    cat > "$temp_file" <<EOF
+[$SITE_USER]
+user = $SITE_USER
+group = $SITE_USER
+listen = $RUN_DIR/$SITE_ID.sock
+listen.owner = www-data
+listen.group = hosting-panel-nginx
+listen.mode = 0660
+pm = ondemand
+pm.max_children = 10
+pm.process_idle_timeout = 10s
+pm.max_requests = 500
+clear_env = yes
+security.limit_extensions = .php
+catch_workers_output = yes
+php_admin_flag[display_errors] = off
+php_admin_flag[log_errors] = on
+php_admin_value[open_basedir] = $SITE_ROOT/:$php_log_dir/:$site_tmp_dir/
+php_admin_value[sys_temp_dir] = $site_tmp_dir
+php_admin_value[upload_tmp_dir] = $site_tmp_dir
+php_admin_value[upload_max_filesize] = ${UPLOAD_LIMIT_MB}M
+php_admin_value[post_max_size] = $((UPLOAD_LIMIT_MB * 2))M
+php_admin_value[max_execution_time] = $EXECUTION_LIMIT_SECONDS
+php_admin_value[max_input_time] = $EXECUTION_LIMIT_SECONDS
+php_admin_value[memory_limit] = 256M
+php_admin_value[error_log] = $php_log_file
+EOF
+    chown root:root "$temp_file"
+    chmod 0644 "$temp_file"
+    mv -f "$temp_file" "$pool_file"
+    if ! "$php_fpm_bin" -t -y "$php_config" || ! reload_php_pool; then
+      if [ -n "$backup_file" ]; then mv -f "$backup_file" "$pool_file"; else rm -f "$pool_file"; fi
+      reload_php_pool || true
+      exit 1
+    fi
+    [ -z "$backup_file" ] || rm -f "$backup_file"
+    ;;
+  php-pool-remove)
+    [ "$#" -eq 2 ] || exit 64
+    site_id "$2"
+    php_pool_location
+    php_fpm_bin=$PHP_FPM_BIN
+    php_config=$PHP_CONFIG
+    pool_file="$POOL_DIR/hosting-panel-$SITE_ID.conf"
+    if [ -f "$pool_file" ]; then
+      backup_file=$(mktemp "$POOL_DIR/.hosting-panel-$SITE_ID.backup.XXXXXX")
+      cp -p "$pool_file" "$backup_file"
+      rm -f "$pool_file"
+      if ! "$php_fpm_bin" -t -y "$php_config" || ! reload_php_pool; then
+        mv -f "$backup_file" "$pool_file"
+        reload_php_pool || true
+        exit 1
+      fi
+      rm -f "$backup_file"
+    fi
+    rm -f "$RUN_DIR/$SITE_ID.sock"
+    rm -rf "$RUN_DIR/$SITE_ID/tmp"
+    setfacl -x u:"$SITE_USER" "$RUN_DIR" 2>/dev/null || true
+    rm -rf "$PHP_LOGS_DIR/$SITE_ID"
+    ;;
+  mariadb-ensure)
+    [ "$#" -eq 1 ] || exit 64
+    ensure_mariadb_running
+    ;;
+  mariadb-create)
+    [ "$#" -eq 2 ] || exit 64
+    site_id "$2"
+    IFS= read -r password || { echo "Database password input is required" >&2; exit 64; }
+    printf '%s\n' "$password" | grep -Eq '^[a-f0-9]{48}$' || { echo "Invalid generated database password" >&2; exit 64; }
+    ensure_mariadb_running
+    DB_SUFFIX=$(printf '%s' "$SITE_ID" | tr -d '-' | cut -c 1-32)
+    DB_NAME="hp_$DB_SUFFIX"
+    DB_USER="hp$DB_SUFFIX"
+    existing=$(printf "SELECT (SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '%s') + (SELECT COUNT(*) FROM mysql.user WHERE User = '%s' AND Host = 'localhost');\n" "$DB_NAME" "$DB_USER" | mariadb --protocol=socket --user=root --batch --skip-column-names 2>/dev/null) || {
+      echo "MariaDB preflight check failed" >&2
+      exit 1
+    }
+    if [ "$existing" != 0 ]; then
+      echo "Database or user already exists for this website identifier" >&2
+      exit 73
+    fi
+    if ! printf 'CREATE DATABASE `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\n' "$DB_NAME" | mariadb --protocol=socket --user=root 2>/dev/null; then
+      echo "MariaDB database creation failed" >&2
+      exit 1
+    fi
+    if ! printf "CREATE USER '%s'@'localhost' IDENTIFIED BY '%s';\n" "$DB_USER" "$password" | mariadb --protocol=socket --user=root 2>/dev/null; then
+      printf 'DROP DATABASE `%s`;\n' "$DB_NAME" | mariadb --protocol=socket --user=root 2>/dev/null || true
+      echo "MariaDB user creation failed" >&2
+      exit 1
+    fi
+    if ! printf 'GRANT ALL PRIVILEGES ON `%s`.* TO '\''%s'\''@'\''localhost'\'';\n' "$DB_NAME" "$DB_USER" | mariadb --protocol=socket --user=root 2>/dev/null; then
+      printf 'DROP USER '\''%s'\''@'\''localhost'\'';\nDROP DATABASE `%s`;\n' "$DB_USER" "$DB_NAME" | mariadb --protocol=socket --user=root 2>/dev/null || true
+      echo "MariaDB privilege setup failed" >&2
+      exit 1
+    fi
+    ;;
+  mariadb-remove)
+    [ "$#" -eq 2 ] || exit 64
+    site_id "$2"
+    ensure_mariadb_running
+    DB_SUFFIX=$(printf '%s' "$SITE_ID" | tr -d '-' | cut -c 1-32)
+    DB_NAME="hp_$DB_SUFFIX"
+    DB_USER="hp$DB_SUFFIX"
+    sql=$(cat <<EOF
+DROP USER IF EXISTS '$DB_USER'@'localhost';
+DROP DATABASE IF EXISTS \`$DB_NAME\`;
+EOF
+)
+    printf '%s\n' "$sql" | mariadb --protocol=socket --user=root
+    ;;
+  *)
+    echo "Unsupported host operation" >&2
+    exit 64
+    ;;
+esac

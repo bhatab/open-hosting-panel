@@ -1,0 +1,29 @@
+{
+  "name": "open-hosting-panel",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A self-hosted panel for managing websites and application deployments.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "pnpm --filter @open-hosting-panel/api dev",
+    "dev:web": "pnpm --filter @open-hosting-panel/web dev",
+    "build": "pnpm --filter @open-hosting-panel/web build && pnpm --filter @open-hosting-panel/api build",
+    "start": "pnpm --filter @open-hosting-panel/api start",
+    "typecheck": "pnpm --filter @open-hosting-panel/api typecheck && pnpm --filter @open-hosting-panel/web typecheck",
+    "test": "pnpm --filter @open-hosting-panel/api test && pnpm --filter @open-hosting-panel/web test",
+    "test:e2e": "playwright test",
+    "lint": "pnpm --filter @open-hosting-panel/api lint && pnpm --filter @open-hosting-panel/web lint && pnpm exec eslint tests playwright.config.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.62.1",
+    "eslint": "^10.17.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

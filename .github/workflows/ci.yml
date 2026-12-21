@@ -1,0 +1,162 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+
+  container-smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          tags: open-hosting-panel:ci-${{ matrix.arch }}
+          load: true
+      - name: Run rootless single-port container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker volume create hosting-panel-ci-data
+          container_id=$(docker run -d --name hosting-panel-ci \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,size=64m,mode=1777 \
+            --cap-drop=ALL \
+            --security-opt no-new-privileges:true \
+            --mount type=volume,src=hosting-panel-ci-data,dst=/data \
+            -p 127.0.0.1:18080:8080 \
+            -e PANEL_SECURE_COOKIES=false \
+            open-hosting-panel:ci-${{ matrix.arch }})
+          trap 'docker logs "$container_id"; docker rm -f "$container_id" >/dev/null; docker volume rm hosting-panel-ci-data >/dev/null' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/api/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:18080/api/health
+          docker exec "$container_id" node -e "if (process.getuid() === 0) process.exit(1)"
+          for attempt in $(seq 1 30); do
+            health=$(docker inspect --format '{{.State.Health.Status}}' "$container_id")
+            if [ "$health" = healthy ]; then break; fi
+            if [ "$health" = unhealthy ]; then docker logs "$container_id"; exit 1; fi
+            sleep 1
+          done
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$container_id")" = healthy
+          umask 077
+          cookies=$(mktemp)
+          setup=$(curl --fail --silent --show-error -c "$cookies" \
+            -H 'content-type: application/json' \
+            -d '{"password":"a sufficiently long password"}' \
+            http://127.0.0.1:18080/api/auth/setup)
+          csrf=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["csrfToken"])' "$setup")
+          site=$(curl --fail --silent --show-error -b "$cookies" -c "$cookies" \
+            -H "x-csrf-token: $csrf" -H 'content-type: application/json' \
+            -d '{"name":"Smoke Site","type":"static","domains":["smoke.example.test"]}' \
+            http://127.0.0.1:18080/api/websites)
+          site_id=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$site")
+          curl --fail --silent --show-error -b "$cookies" \
+            -H "x-csrf-token: $csrf" -H 'content-type: application/json' \
+            -d '{"path":"index.html","content":"<h1>static route works</h1>","createOnly":true}' \
+            "http://127.0.0.1:18080/api/websites/$site_id/files/text" >/dev/null
+          curl --fail --silent --show-error -H 'Host: smoke.example.test' \
+            http://127.0.0.1:18080/ | grep -q 'static route works'
+
+  native-php-no-systemd:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
+      - name: Verify PHP-FPM management without systemd
+        run: docker run --rm --platform linux/${{ matrix.arch }} --mount type=bind,src="$GITHUB_WORKSPACE",dst=/src,readonly debian:12 /bin/sh /src/tests/native-php-no-systemd.sh
+
+  native-systemd:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: ./package-release.sh 0.1.0-ci
+      - name: Verify native service under systemd
+        run: sudo /bin/sh tests/native-systemd-smoke.sh "$GITHUB_WORKSPACE/open-hosting-panel-0.1.0-ci.tar.gz"
+
+  native-node-no-systemd:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: ./package-release.sh 0.1.0-ci
+      - name: Verify native install and runtime without systemd
+        run: docker run --rm --platform linux/${{ matrix.arch }} --mount type=bind,src="$GITHUB_WORKSPACE",dst=/src,readonly node:24-bookworm /bin/sh /src/tests/native-node-no-systemd.sh
+      - name: Verify optional MariaDB without systemd
+        run: docker run --rm --platform linux/${{ matrix.arch }} -e PANEL_TEST_MARIADB=true --mount type=bind,src="$GITHUB_WORKSPACE",dst=/src,readonly node:24-bookworm /bin/sh /src/tests/native-node-no-systemd.sh
+      - name: Verify production Next.js SSR and API routes
+        if: matrix.arch == 'amd64'
+        run: docker run --rm --platform linux/amd64 -e PANEL_TEST_NEXT=true --mount type=bind,src="$GITHUB_WORKSPACE",dst=/src,readonly node:24-bookworm /bin/sh /src/tests/native-node-no-systemd.sh
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level=high
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - name: Verify the installed systemd unit syntax
+        run: |
+          sed "s|/usr/bin/node|$(command -v node)|" native/hosting-panel.service > "$RUNNER_TEMP/hosting-panel.service"
+          systemd-analyze verify "$RUNNER_TEMP/hosting-panel.service"
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e

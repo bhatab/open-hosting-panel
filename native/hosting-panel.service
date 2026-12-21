@@ -1,0 +1,28 @@
+[Unit]
+Description=Open Hosting Panel
+After=network.target nginx.service
+Wants=nginx.service
+
+[Service]
+Type=simple
+User=hosting-panel
+Group=hosting-panel
+WorkingDirectory=/opt/open-hosting-panel/current
+EnvironmentFile=/etc/open-hosting-panel/panel.env
+ExecStart=/usr/bin/node /opt/open-hosting-panel/current/api/dist/main.js
+Restart=on-failure
+RestartSec=3s
+UMask=0077
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/open-hosting-panel /etc
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+
+[Install]
+WantedBy=multi-user.target

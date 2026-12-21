@@ -1,0 +1,16 @@
+node_modules/
+.pnpm-store/
+dist/
+coverage/
+playwright-report/
+test-results/
+.release-staging/
+hosting-panel-plan.md
+open-hosting-panel-*.tar.gz
+*.tsbuildinfo
+.env
+.DS_Store
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

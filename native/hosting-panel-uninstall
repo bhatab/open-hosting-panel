@@ -1,0 +1,62 @@
+#!/bin/sh
+set -eu
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Run hosting-panel-uninstall as root" >&2
+  exit 77
+fi
+
+DATA_DIR=/var/lib/open-hosting-panel
+SERVICE_FILE=/etc/systemd/system/hosting-panel.service
+NGINX_PANEL_FILE=/etc/nginx/conf.d/open-hosting-panel.conf
+NGINX_PANEL_BACKUP=/etc/nginx/conf.d/.open-hosting-panel.conf.uninstall-backup
+DISABLED_DEFAULT=/etc/nginx/open-hosting-panel-disabled-default
+
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+  if [ -f "$SERVICE_FILE" ]; then systemctl disable --now hosting-panel.service; fi
+else
+  lock_file="$DATA_DIR/panel.sqlite.lock"
+  if [ -f "$lock_file" ]; then
+    pid=$(cat "$lock_file" 2>/dev/null || true)
+    case "$pid" in ''|*[!0-9]*) pid= ;; esac
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      cmdline=$(tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+      case "$cmdline" in *"/opt/open-hosting-panel/"*"/api/dist/main.js"*) kill -TERM "$pid" ;; *) echo "Panel lock PID does not match the installed panel; refusing to signal it" >&2; exit 65 ;; esac
+      attempt=0
+      while kill -0 "$pid" 2>/dev/null && [ "$attempt" -lt 20 ]; do sleep 0.5; attempt=$((attempt + 1)); done
+      if kill -0 "$pid" 2>/dev/null; then echo "Panel did not stop after SIGTERM" >&2; exit 1; fi
+    fi
+  fi
+fi
+
+if [ -f "$NGINX_PANEL_FILE" ]; then
+  rm -f "$NGINX_PANEL_BACKUP"
+  mv "$NGINX_PANEL_FILE" "$NGINX_PANEL_BACKUP"
+  if [ -f "$DISABLED_DEFAULT" ] && [ ! -e /etc/nginx/sites-enabled/default ]; then
+    mv "$DISABLED_DEFAULT" /etc/nginx/sites-enabled/default
+  fi
+  if [ -x /usr/sbin/nginx ] && ! /usr/sbin/nginx -t -c /etc/nginx/nginx.conf; then
+    mv "$NGINX_PANEL_BACKUP" "$NGINX_PANEL_FILE"
+    if [ -e /etc/nginx/sites-enabled/default ] && [ ! -e "$DISABLED_DEFAULT" ]; then
+      mv /etc/nginx/sites-enabled/default "$DISABLED_DEFAULT"
+    fi
+    echo "Nginx validation failed; the panel configuration was restored" >&2
+    exit 1
+  fi
+  if [ ! -x /usr/sbin/nginx ]; then
+    :
+  elif command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl is-active --quiet nginx && systemctl reload nginx || true
+  elif [ -r /run/nginx.pid ]; then
+    nginx_pid=$(cat /run/nginx.pid 2>/dev/null || true)
+    case "$nginx_pid" in ''|*[!0-9]*) ;; *) kill -HUP "$nginx_pid" 2>/dev/null || true ;; esac
+  fi
+  rm -f "$NGINX_PANEL_BACKUP"
+fi
+
+rm -f "$SERVICE_FILE" /etc/sudoers.d/hosting-panel
+rm -f /usr/local/libexec/hosting-panel-hostops /usr/local/bin/open-hosting-panel-start /usr/local/bin/hosting-panel-backup /usr/local/bin/hosting-panel-uninstall
+rm -rf /opt/open-hosting-panel
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
+
+echo "Panel code and service integration were removed. Website data, panel settings, backups, site accounts, PHP pools, MariaDB databases, and installed packages were preserved."

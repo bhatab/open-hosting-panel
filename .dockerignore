@@ -1,0 +1,15 @@
+.git
+.github
+.pnpm-store
+node_modules
+**/node_modules
+**/dist
+**/coverage
+**/test-results
+**/playwright-report
+.release-staging
+open-hosting-panel-*.tar.gz
+data
+.env
+*.DS_Store
+*.tsbuildinfo

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+PANEL_BACKUP_CLI=${PANEL_BACKUP_CLI:-/opt/open-hosting-panel/current/api/dist/backup.js}
+PANEL_BACKUP_NODE=${PANEL_BACKUP_NODE:-${PANEL_NODE_BIN:-node}}
+if [ -z "${PANEL_ENV_FILE:-}" ] && [ -r /etc/open-hosting-panel/panel.env ]; then
+  PANEL_ENV_FILE=/etc/open-hosting-panel/panel.env
+  export PANEL_ENV_FILE
+fi
+[ -f "$PANEL_BACKUP_CLI" ] || { echo "Backup program not found: $PANEL_BACKUP_CLI" >&2; exit 1; }
+exec "$PANEL_BACKUP_NODE" "$PANEL_BACKUP_CLI" "$@"

@@ -1,0 +1,21 @@
+services:
+  hosting-panel:
+    build: .
+    ports:
+      - "127.0.0.1:${PANEL_PORT:-8080}:8080"
+    environment:
+      PANEL_SECURE_COOKIES: "${PANEL_SECURE_COOKIES:-true}"
+      PANEL_TRUST_PROXY: "${PANEL_TRUST_PROXY:-}"
+    volumes:
+      - panel-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+volumes:
+  panel-data:
