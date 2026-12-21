@@ -7,6 +7,16 @@ set -eu
 
 ARCHIVE=$1
 INSTALLER_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+headers=
+cleanup() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    journalctl -u hosting-panel.service -n 100 --no-pager >&2 || true
+    tail -100 /var/log/nginx/error.log >&2 2>/dev/null || true
+  fi
+  [ -z "$headers" ] || rm -f "$headers"
+}
+trap cleanup EXIT HUP INT TERM
 
 "$INSTALLER_DIR/install.sh" "$ARCHIVE"
 systemctl is-enabled --quiet nginx.service
@@ -32,7 +42,6 @@ systemctl restart hosting-panel.service
 wait_for_panel
 
 headers=$(mktemp)
-trap 'rm -f "$headers"' EXIT HUP INT TERM
 setup=$(curl --fail --silent --show-error -D "$headers" -H 'content-type: application/json' \
   -d '{"password":"a sufficiently long password"}' http://127.0.0.1:8081/api/auth/setup)
 csrf=$(printf '%s' "$setup" | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrfToken"])')
