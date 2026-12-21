@@ -36,6 +36,19 @@ wait_for_panel() {
   return 1
 }
 
+wait_for_static_route() {
+  route=
+  attempt=0
+  while [ "$attempt" -lt 30 ]; do
+    route=$(curl --fail --silent -H 'Host: systemd-smoke.example.test' http://127.0.0.1/ || true)
+    case "$route" in *"systemd route works"*) return 0 ;; esac
+    attempt=$((attempt + 1))
+    sleep 0.25
+  done
+  echo "Static hostname route did not become active: $route" >&2
+  return 1
+}
+
 wait_for_panel
 sed -i 's/^PANEL_SECURE_COOKIES=true$/PANEL_SECURE_COOKIES=false/' /etc/open-hosting-panel/panel.env
 systemctl restart hosting-panel.service
@@ -56,13 +69,11 @@ curl --fail --silent --show-error --cookie "panel_session=$cookie" \
   -H "x-csrf-token: $csrf" -H 'content-type: application/json' \
   -d '{"path":"index.html","content":"<h1>systemd route works</h1>","createOnly":true}' \
   "http://127.0.0.1:8081/api/websites/$site_id/files/text" >/dev/null
-route=$(curl --fail --silent --show-error -H 'Host: systemd-smoke.example.test' http://127.0.0.1/)
-case "$route" in *"systemd route works"*) ;; *) echo "Unexpected route response: $route" >&2; exit 1 ;; esac
+wait_for_static_route
 
 systemctl restart hosting-panel.service
 wait_for_panel
-route=$(curl --fail --silent --show-error -H 'Host: systemd-smoke.example.test' http://127.0.0.1/)
-case "$route" in *"systemd route works"*) ;; *) echo "Static route did not persist after systemd restart: $route" >&2; exit 1 ;; esac
+wait_for_static_route
 systemctl stop hosting-panel.service
 if systemctl is-active --quiet hosting-panel.service; then echo "Panel remained active after systemctl stop" >&2; exit 1; fi
 systemctl start hosting-panel.service
