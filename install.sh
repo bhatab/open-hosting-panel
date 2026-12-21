@@ -99,6 +99,7 @@ chmod 0440 /etc/sudoers.d/hosting-panel
 visudo -cf /etc/sudoers.d/hosting-panel
 
 cat > /etc/nginx/conf.d/open-hosting-panel.conf <<'NGINX'
+server_names_hash_bucket_size 128;
 variables_hash_bucket_size 128;
 server {
     listen 80 default_server;

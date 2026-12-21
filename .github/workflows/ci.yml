@@ -80,8 +80,14 @@ jobs:
             -H "x-csrf-token: $csrf" -H 'content-type: application/json' \
             -d '{"path":"index.html","content":"<h1>static route works</h1>","createOnly":true}' \
             "http://127.0.0.1:18080/api/websites/$site_id/files/text" >/dev/null
-          curl --fail --silent --show-error -H 'Host: smoke.example.test' \
-            http://127.0.0.1:18080/ | grep -q 'static route works'
+          route=
+          for attempt in $(seq 1 30); do
+            route=$(curl --fail --silent --show-error -H 'Host: smoke.example.test' \
+              http://127.0.0.1:18080/ || true)
+            if [[ "$route" == *"static route works"* ]]; then break; fi
+            sleep 1
+          done
+          [[ "$route" == *"static route works"* ]]
 
   native-php-no-systemd:
     runs-on: ubuntu-latest
