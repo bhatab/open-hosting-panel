@@ -78,13 +78,27 @@ docker compose -f compose.yaml up --build -d
 
 The container runs Nginx on port 8080 and the panel API on private port 8081. Only port 8080 is published, bound to host loopback for a local TLS reverse proxy. Keep `PANEL_SECURE_COOKIES=true` when the reverse proxy serves HTTPS. For isolated local HTTP testing only, set `PANEL_SECURE_COOKIES=false` in the environment before starting Compose.
 
+Run the published image with persistent storage:
+
+```sh
+docker volume create open-hosting-panel-data
+docker run -d --name open-hosting-panel \\
+  --read-only --tmpfs /tmp:rw,nosuid,size=64m,mode=1777 \\
+  --cap-drop=ALL --security-opt no-new-privileges:true \\
+  -p 127.0.0.1:8080:8080 -e PANEL_SECURE_COOKIES=true \\
+  -v open-hosting-panel-data:/data --restart unless-stopped \\
+  ghcr.io/bhatab/open-hosting-panel:v0.1.0
+```
+
+This binds the container to loopback for a local TLS reverse proxy. Change the host side of the port mapping when the container must accept connections directly; configure HTTPS and trusted proxy addresses to match the deployment.
+
 The image uses a multi-stage Alpine Node.js 24 build, with Nginx, Tini, and Supervisor in the runtime. It drops all Linux capabilities, enables `no-new-privileges`, and stores persistent state in the `panel-data` volume. It does not mount a Docker socket or run privileged. PHP and managed Node.js runtimes are unavailable in this mode. AMD64 and ARM64 images were built locally, and both passed the restricted rootless smoke flow.
 
 ### Measured container baseline
 
 On this Apple Silicon Docker Desktop environment, one ARM64 run of the local image with an empty persistent volume, no websites, a read-only root filesystem, and all capabilities dropped used 404,555,068 bytes of image storage, reached the API health endpoint in 3.79 seconds, and used 69.68 MiB of memory after three seconds idle. This is one local sample, not a minimum hardware recommendation; active sites, uploads, and builds increase memory use.
 
-Pushing a SemVer tag such as `v1.2.3` from a commit on the default branch runs the release workflow. It builds and publishes `ghcr.io/<repository>:v1.2.3` for AMD64 and ARM64, adds major and minor tags (and `latest` for stable releases), and attaches a native installer archive to a GitHub Release. The workflow is configured but no image or release has been published from this checkout.
+Tagging a commit on `main` as `vX.Y.Z` runs the release workflow. The [v0.1.0 release](https://github.com/bhatab/open-hosting-panel/releases/tag/v0.1.0) includes the source archive and a native installer archive. Its public container image is `ghcr.io/bhatab/open-hosting-panel:v0.1.0`, published for AMD64 and ARM64. Stable tags also update the major, minor, and `latest` image tags.
 
 ## Build and verify
 
