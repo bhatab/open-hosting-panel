@@ -1,19 +1,21 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+- Rebuilt the web interface with Bootstrap 5.3.9 components and removed Mantine.
+- Added username and password sign-in. Existing installations receive the username `admin` during the SQLite schema migration.
+- Added `.hosting-panel/data` as a persistent per-website directory and expose `PANEL_WEBSITE_DATA_DIR` to Node.js build and runtime commands.
+- Improved stale panel lock detection so a reused PID belonging to an unrelated process does not block startup.
+- Made MariaDB setup report local socket-authentication failures in the panel logs.
+- Renamed the user-facing app to Morrow Panel and added a new logo.
+
 ## Unreleased
 
-- Added folder upload with nested paths preserved in the website file manager.
-
-- Fixed native production serving of Vite JavaScript and CSS assets from `web/dist/assets`, and serve the panel logo SVG as an image.
-
-## 0.1.0 - 2026-12-21
-
-- First public release of Open Hosting Panel. Published the native installer archive and the multi-architecture GHCR image.
-
+- Fixed production UI asset URLs so JavaScript, stylesheets, and the panel logo are served from their built locations. Added folder upload with nested paths preserved.
 - Replaced the TypeScript-only `lint` alias with ESLint flat configuration for API and UI source. CI and release workflows now run linting. Updated the contributor guide to match the implemented native PHP and Node.js runtimes and raised the Node.js minimum to 22.13, required by current ESLint.
 - Updated `@fastify/static` to 10.1.12 after the dependency audit reported a high-severity path traversal advisory. Added regression coverage that serves an allowed asset and checks traversal variants cannot disclose files outside the UI root. The latest full audit reports no known vulnerabilities. API tests now pass 19 cases.
 - Added coverage for HttpOnly, Secure, SameSite=Strict session cookies and login rate limiting. That test found rate-limit responses were incorrectly mapped to HTTP 500; the API now returns the intended 429 with a retry message.
-- Added axe-core WCAG 2.2 AA scans to the browser flow across setup, panel views, and dark mode. Fixed low-contrast theme colors and gave notification dismiss buttons an accessible name. Added an installer-rendered systemd unit syntax check and a native systemd service smoke job to CI; the Ubuntu 24.04 service install, identity, restart persistence, and static hostname routing smoke passed.
+- Added axe-core WCAG 2.2 AA scans to the browser flow across setup, panel views, and dark mode. Fixed low-contrast theme colors and gave notification dismiss buttons an accessible name. Added an installer-rendered systemd unit syntax check and a native systemd service smoke job to CI; the live job has not run in this checkout.
 - Expanded the Playwright flow to fail on browser console errors, uncaught page errors, and failed network requests. It passes at desktop and 390px mobile width; the mobile page screenshot was inspected for overflow and layout issues.
 - Rebuilt the packaged release with the patched static server and passed the Debian 12 ARM64 no-systemd smoke with optional MariaDB, Node and PHP Composer deployments, rollback, direct HTTPS, persistence, and shutdown. The Playwright browser flow also passes with the patched package.
 - Changed the container build and runtime stages to Alpine Node.js 24. The ARM64 image measured 404,555,068 bytes, down from 521,219,102 bytes for the Debian-based image; ARM64 and emulated AMD64 builds passed the restricted rootless hostname-routing smoke.

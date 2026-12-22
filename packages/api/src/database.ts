@@ -125,12 +125,19 @@ export async function initializeStorage() {
       let owner: number | undefined;
       try { owner = Number(readFileSync(lockPath, 'utf8').trim()); } catch { /* Keep malformed locks for manual review. */ }
       if (owner && Number.isSafeInteger(owner) && owner > 0) {
-        try { process.kill(owner, 0); }
-        catch (probeError) {
-          if ((probeError as NodeJS.ErrnoException).code === 'ESRCH') {
-            unlinkSync(lockPath);
-            return initializeStorage();
+        let isPanelProcess = false;
+        try {
+          process.kill(owner, 0);
+          const command = readFileSync(`/proc/${owner}/cmdline`, 'utf8').replaceAll('\0', ' ');
+          isPanelProcess = /(?:api\/dist\/main\.js|api\/src\/main\.ts)(?:\s|$)/.test(command);
+        } catch (probeError) {
+          if ((probeError as NodeJS.ErrnoException).code !== 'ESRCH') {
+            throw new Error(`Cannot verify the process recorded in ${lockPath}; inspect it before starting another panel instance`, { cause: probeError });
           }
+        }
+        if (!isPanelProcess) {
+          unlinkSync(lockPath);
+          return initializeStorage();
         }
       }
       throw new Error(`Another panel process may be using ${config.databasePath}; verify the process before removing ${lockPath}`, { cause: error });
@@ -155,7 +162,7 @@ export async function initializeStorage() {
 export function migrate() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS administrator (id INTEGER PRIMARY KEY CHECK (id = 1), password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS administrator (id INTEGER PRIMARY KEY CHECK (id = 1), username TEXT NOT NULL DEFAULT 'admin', password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, csrf_token TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS websites (
       id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
@@ -186,6 +193,10 @@ export function migrate() {
     );
     CREATE INDEX IF NOT EXISTS upload_sessions_expires_idx ON upload_sessions(expires_at);
   `);
+  const administratorColumns = db.prepare('PRAGMA table_info(administrator)').all() as Array<{ name: string }>;
+  if (!administratorColumns.some((column) => column.name === 'username')) {
+    db.exec("ALTER TABLE administrator ADD COLUMN username TEXT NOT NULL DEFAULT 'admin';");
+  }
   db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (1, ?)').run(new Date().toISOString());
   const websiteColumns = db.prepare('PRAGMA table_info(websites)').all() as Array<{ name: string }>;
   if (!websiteColumns.some((column) => column.name === 'runtime_desired')) {
@@ -206,6 +217,7 @@ export function migrate() {
   db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (5, ?)').run(new Date().toISOString());
   db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (6, ?)').run(new Date().toISOString());
   db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (7, ?)').run(new Date().toISOString());
+  db.prepare('INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (8, ?)').run(new Date().toISOString());
 }
 
 export function closeDatabase() {

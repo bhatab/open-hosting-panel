@@ -56,7 +56,7 @@ wait_for_panel
 
 headers=$(mktemp)
 setup=$(curl --fail --silent --show-error -D "$headers" -H 'content-type: application/json' \
-  -d '{"password":"a sufficiently long password"}' http://127.0.0.1:8081/api/auth/setup)
+  -d '{"username":"admin","password":"a sufficiently long password"}' http://127.0.0.1:8081/api/auth/setup)
 csrf=$(printf '%s' "$setup" | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrfToken"])')
 cookie=$(awk 'tolower($1) == "set-cookie:" && $2 ~ /^panel_session=/ { sub(/^panel_session=/, "", $2); sub(/;.*/, "", $2); print $2; exit }' "$headers")
 [ -n "$cookie" ] || { echo "Setup did not return a panel session" >&2; exit 1; }

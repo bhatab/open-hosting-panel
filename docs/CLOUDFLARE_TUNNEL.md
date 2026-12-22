@@ -1,6 +1,6 @@
 # Cloudflare Tunnel
 
-Open Hosting Panel does not install or manage `cloudflared`, tunnels, DNS records, or Cloudflare Access. Run a Tunnel connector separately on the VPS or another machine that can reach the panel's web listener.
+Morrow Panel does not install or manage `cloudflared`, tunnels, DNS records, or Cloudflare Access. Run a Tunnel connector separately on the VPS or another machine that can reach the panel's web listener.
 
 ## 1. Start the panel
 

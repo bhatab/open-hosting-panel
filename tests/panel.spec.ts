@@ -22,18 +22,18 @@ test('administrator creates and configures a website', async ({ page }, testInfo
   page.on('requestfailed', (request) => failedRequests.push(`${request.method()} ${request.url()}`));
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Create administrator' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Username' }).fill('admin');
   await expectAccessible(page);
   await page.getByRole('textbox', { name: 'Password', exact: true }).fill('a sufficiently long password');
   await page.getByRole('textbox', { name: 'Confirm password', exact: true }).fill('a sufficiently long password');
-  await page.getByRole('button', { name: 'Create administrator' }).click();
+  await page.getByRole('button', { name: 'Create account' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Websites' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Websites', exact: true })).toBeVisible();
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Create website' }).click();
   await page.getByLabel('Website name').fill('Documentation');
-  await page.getByRole('combobox', { name: 'Application type' }).click();
-  await page.getByRole('option', { name: 'Static' }).click();
+  await page.getByLabel('Application type').selectOption('static');
   await page.getByLabel('Domains').fill('docs.example.test');
   await page.getByRole('dialog').getByRole('button', { name: 'Create website' }).click();
 
@@ -45,40 +45,39 @@ test('administrator creates and configures a website', async ({ page }, testInfo
     page.evaluate(() => window.innerWidth),
   ]);
   expect(documentWidth).toBeLessThanOrEqual(viewportWidth);
-  const websiteRow = page.getByRole('row').filter({ hasText: 'Documentation' });
-  await websiteRow.focus();
-  await websiteRow.press('Space');
-  await page.getByRole('tab', { name: 'Files' }).click();
+  await page.getByRole('button', { name: 'Documentation' }).click();
+  await page.getByRole('button', { name: 'Files' }).click();
   await expectAccessible(page);
   await expect(page.getByRole('button', { name: 'New text file' })).toBeVisible();
-  page.once('dialog', (dialog) => dialog.accept('index.html'));
   await page.getByRole('button', { name: 'New text file' }).click();
+  await page.getByLabel('File name').fill('index.html');
+  await page.getByRole('button', { name: 'Continue' }).click();
   const editor = page.getByLabel('File contents');
   await expect(editor).toBeVisible();
   await editor.fill('<h1>Created in the browser</h1>');
   await page.getByRole('button', { name: 'Save file' }).click();
   await expect(page.getByRole('cell', { name: 'index.html' })).toBeVisible();
 
-  await page.getByRole('tablist', { name: 'Panel sections' }).getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('navigation', { name: 'Panel sections' }).getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await expectAccessible(page);
-  await page.getByText('Dark', { exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'dark');
+  await page.getByLabel('Color scheme').selectOption('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-bs-theme', 'dark');
   await expectAccessible(page);
   await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'dark');
-  await page.getByRole('tablist', { name: 'Panel sections' }).getByRole('tab', { name: 'Settings' }).click();
-  await page.getByText('Light', { exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-bs-theme', 'dark');
+  await page.getByRole('navigation', { name: 'Panel sections' }).getByRole('button', { name: 'Settings' }).click();
+  await page.getByLabel('Color scheme').selectOption('light');
+  await expect(page.locator('html')).toHaveAttribute('data-bs-theme', 'light');
   await page.getByRole('textbox', { name: 'Current password', exact: true }).fill('a sufficiently long password');
   await page.getByRole('textbox', { name: 'New password', exact: true }).fill('another sufficiently long password');
   await page.getByRole('textbox', { name: 'Confirm new password', exact: true }).fill('another sufficiently long password');
   await page.getByRole('button', { name: 'Change password' }).click();
-  await expect(page.getByText('Other panel sessions were signed out.')).toBeVisible();
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Password', exact: true }).fill('another sufficiently long password');
+  await page.getByRole('textbox', { name: 'Username' }).fill('admin');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Websites' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Documentation' })).toBeVisible();

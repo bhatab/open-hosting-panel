@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-  echo "Usage: sudo ./install.sh open-hosting-panel-VERSION.tar.gz [--with-mariadb]" >&2
+  echo "Usage: sudo ./install.sh morrow-panel-VERSION.tar.gz [--with-mariadb]" >&2
   exit 2
 }
 
@@ -30,7 +30,7 @@ while IFS= read -r entry; do
   case "$entry" in /*|../*|*/../*|*/..) echo "Release archive contains an unsafe path: $entry" >&2; exit 1 ;; esac
 done < "$TEMP/archive-entries"
 tar -xzf "$ARCHIVE" -C "$TEMP" --no-same-owner
-set -- "$TEMP"/open-hosting-panel-*
+set -- "$TEMP"/morrow-panel-*
 [ "$#" -eq 1 ] && [ -d "$1" ] || { echo "Release archive has an unexpected layout." >&2; exit 1; }
 RELEASE=$1
 VERSION=$(cat "$RELEASE/VERSION")
@@ -191,4 +191,4 @@ else
   echo "Run the panel in the foreground with: sudo -u hosting-panel /usr/local/bin/open-hosting-panel-start"
 fi
 
-echo "Installed Open Hosting Panel $VERSION. Open the server on port 80 to complete administrator setup."
+echo "Installed Morrow Panel $VERSION. Open the server on port 80 to complete account setup."

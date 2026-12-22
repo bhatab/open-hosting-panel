@@ -1,6 +1,6 @@
 # Installation and operations
 
-This guide covers the supported deployment methods for Open Hosting Panel. Choose native installation for the full website runtime integrations. Choose Docker for a restricted panel and static website hosting.
+This guide covers the supported deployment methods for Morrow Panel. Choose native installation for the full website runtime integrations. Choose Docker for a restricted panel and static website hosting.
 
 ## Requirements
 
@@ -15,10 +15,10 @@ Native installs can manage Nginx routing, PHP-FPM, Node.js and Next.js applicati
 The release archive contains the application runtime. Get the matching installer script from the same tag, then download and install the archive:
 
 ```sh
-git clone --depth 1 --branch v0.1.0 https://github.com/bhatab/open-hosting-panel.git
+git clone --depth 1 --branch v0.2.0 https://github.com/bhatab/open-hosting-panel.git
 cd open-hosting-panel
-curl -fLO https://github.com/bhatab/open-hosting-panel/releases/download/v0.1.0/open-hosting-panel-0.1.0.tar.gz
-sudo ./install.sh open-hosting-panel-0.1.0.tar.gz
+curl -fLO https://github.com/bhatab/open-hosting-panel/releases/download/v0.2.0/morrow-panel-0.2.0.tar.gz
+sudo ./install.sh morrow-panel-0.2.0.tar.gz
 ```
 
 Use the [latest GitHub release](https://github.com/bhatab/open-hosting-panel/releases) to select a newer version, and use the same version tag for the repository and archive.
@@ -28,7 +28,7 @@ The installer installs Nginx, PHP-FPM, Composer, and ACL tools, creates the `hos
 To include native MariaDB management, add the optional flag:
 
 ```sh
-sudo ./install.sh open-hosting-panel-0.1.0.tar.gz --with-mariadb
+sudo ./install.sh morrow-panel-0.2.0.tar.gz --with-mariadb
 ```
 
 Open the panel at the server address and create the administrator account. Bind public access through a reverse proxy or Cloudflare Tunnel; do not expose the panel's private API port directly.

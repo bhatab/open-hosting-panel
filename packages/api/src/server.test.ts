@@ -199,10 +199,14 @@ describe('administrator and website API', () => {
   it('serves allowed static assets and rejects non-canonical paths outside the asset root', async () => {
     mkdirSync(path.join(process.env.PANEL_WEB_DIST!, 'assets'), { recursive: true });
     writeFileSync(path.join(process.env.PANEL_WEB_DIST!, 'assets', 'app.js'), 'window.appReady = true;');
+    writeFileSync(path.join(process.env.PANEL_WEB_DIST!, 'morrow-panel.svg'), '<svg></svg>');
     writeFileSync(path.join(testData, 'private.txt'), 'private data');
     const asset = await app.inject({ method: 'GET', url: '/assets/app.js' });
     expect(asset.statusCode).toBe(200);
     expect(asset.body).toContain('window.appReady');
+    const icon = await app.inject({ method: 'GET', url: '/morrow-panel.svg' });
+    expect(icon.statusCode).toBe(200);
+    expect(icon.headers['content-type']).toContain('image/svg+xml');
 
     for (const url of ['/assets/../private.txt', '/assets/%2e%2e/private.txt', '/assets/%252e%252e/private.txt']) {
       const response = await app.inject({ method: 'GET', url });
@@ -213,7 +217,7 @@ describe('administrator and website API', () => {
   it('requires setup before login, then enforces session and CSRF for changes', async () => {
     const beforeSetup = await app.inject({ method: 'GET', url: '/api/auth/session' });
     expect(beforeSetup.json()).toMatchObject({ setupComplete: false, authenticated: false });
-    const setup = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { password: 'a sufficiently long password' } });
+    const setup = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { username: 'admin', password: 'a sufficiently long password' } });
     expect(setup.statusCode).toBe(201);
     const csrfToken = setup.json().csrfToken as string;
     const cookie = setup.cookies.find((item) => item.name === 'panel_session')?.value;
@@ -225,12 +229,12 @@ describe('administrator and website API', () => {
 
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const failedLogin = await app.inject({
-        method: 'POST', url: '/api/auth/login', payload: { password: 'incorrect password' }, remoteAddress: '127.0.0.5',
+        method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: 'incorrect password' }, remoteAddress: '127.0.0.5',
       });
       expect(failedLogin.statusCode).toBe(401);
     }
     const limitedLogin = await app.inject({
-      method: 'POST', url: '/api/auth/login', payload: { password: 'incorrect password' }, remoteAddress: '127.0.0.5',
+      method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: 'incorrect password' }, remoteAddress: '127.0.0.5',
     });
     expect(limitedLogin.statusCode).toBe(429);
     expect(limitedLogin.json().error).toBe('Too many requests. Try again later.');
@@ -434,8 +438,8 @@ describe('administrator and website API', () => {
     expect(newCookie).toBeTruthy();
     expect((await app.inject({ method: 'GET', url: '/api/websites', cookies: { panel_session: cookie! } })).statusCode).toBe(401);
     expect((await app.inject({ method: 'GET', url: '/api/websites', cookies: { panel_session: newCookie! } })).statusCode).toBe(200);
-    expect((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { password: 'a sufficiently long password' } })).statusCode).toBe(401);
-    expect((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { password: 'a different sufficiently long password' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: 'a sufficiently long password' } })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: 'a different sufficiently long password' } })).statusCode).toBe(200);
     expect(newCsrfToken).toBeTruthy();
   });
 
