@@ -17,19 +17,19 @@
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",
-    "@fastify/multipart": "^9.3.0",
-    "@fastify/rate-limit": "^10.3.0",
-    "@fastify/static": "^10.1.12",
+    "@fastify/multipart": "^10.1.10",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^11.0.0",
     "fastify": "^5.7.0",
     "sql.js": "^1.17.0",
     "yauzl": "^3.4.0",
     "zod": "^4.1.12"
   },
   "devDependencies": {
-    "@types/node": "^24.10.1",
+    "@types/node": "^26.6.12",
     "@types/sql.js": "^1.16.1",
     "@types/yauzl": "^3.4.0",
     "tsx": "^4.20.6",
-    "vitest": "^4.0.14"
+    "vitest": "^5.1.2"
   }
 }
