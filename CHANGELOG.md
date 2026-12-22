@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added folder upload with nested paths preserved in the website file manager.
+
 - Fixed native production serving of Vite JavaScript and CSS assets from `web/dist/assets`, and serve the panel logo SVG as an image.
 
 ## 0.1.0 - 2026-12-21
