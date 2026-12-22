@@ -14,7 +14,6 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          mantine: ['@mantine/core', '@mantine/form', '@mantine/hooks', '@mantine/notifications'],
           icons: ['lucide-react'],
         },
       },

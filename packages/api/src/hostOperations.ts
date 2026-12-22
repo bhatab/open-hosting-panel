@@ -69,7 +69,11 @@ export function spawnSiteRunner(siteId: string, mode: 'start') {
 export function spawnSiteCommand(siteId: string, command: string[], workingDirectory: string, environment: Record<string, string>) {
   if (!hostOpsEnabled) throw new Error('Host command management is not installed in this environment');
   return spawn(sudoPath, ['-n', hostOpsPath, 'run-site', checkedSiteId(siteId), nodePath, runnerPath,
-    siteId, 'command', siteRoot(siteId), JSON.stringify(command), workingDirectory, JSON.stringify(environment)], {
+    siteId, 'command', siteRoot(siteId), JSON.stringify(command), workingDirectory, JSON.stringify({
+      ...environment,
+      PANEL_WEBSITE_ID: siteId,
+      PANEL_WEBSITE_DATA_DIR: path.join(siteRoot(siteId), '.hosting-panel', 'data'),
+    })], {
     shell: false,
     stdio: ['ignore', 'pipe', 'pipe'],
   }) as ChildProcess;

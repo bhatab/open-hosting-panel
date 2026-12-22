@@ -22,7 +22,8 @@ import { readWebsitePhpErrorLog, readWebsiteRuntimeLog, restartWebsiteRuntime, s
 import { cancelDeployment, deploymentRow, enqueueDeployment, enqueueRollback, listDeployments, readDeploymentLog } from './deployments.js';
 import { createRuntimePortAllocator } from './runtimePorts.js';
 
-const setupSchema = z.object({ password: z.string().min(12).max(256) });
+const usernameSchema = z.string().trim().min(3).max(64).regex(/^[a-zA-Z0-9._-]+$/);
+const setupSchema = z.object({ username: usernameSchema, password: z.string().min(12).max(256) });
 const typeLabel = (type: WebsiteRow['type']) => ({ static: 'Static', php: 'PHP', node: 'Node.js', nextjs: 'Next.js' })[type];
 const websiteSchema = z.object({
   name: z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9][a-zA-Z0-9 _.-]*$/),
@@ -92,6 +93,9 @@ function parseRouteError(error: unknown) {
   if (code === 'EEXIST') return { statusCode: 409, message: 'A file already exists at this path' };
   if (code === 'ENOENT') return { statusCode: 404, message: 'The requested file or directory was not found' };
   const message = error instanceof Error ? error.message : 'Operation failed';
+  if (/MariaDB preflight check failed/i.test(message)) {
+    return { statusCode: 503, message: 'MariaDB is running, but local root authentication is unavailable. Check the MariaDB socket permissions and confirm the panel service uses its hosting-panel account.' };
+  }
   if (/Upload session|upload offset|Unexpected upload offset|already exists|already in use/i.test(message)) return { statusCode: 409, message };
   if (/deployment is already running|deployment queue is full/i.test(message)) return { statusCode: 409, message };
   if (/Invalid domain|Invalid path|invalid relative path|Path traversal|outside this website|Symbolic links|already assigned|Missing website|not found|Invalid upload|website-relative|Upload metadata|not a directory|only available for Node|Enable this website|successful deployment|release path is invalid|Archive contains|Archive symbolic links|Archive special files|Archive expands/i.test(message)) {
@@ -142,17 +146,17 @@ export async function buildServer(): Promise<FastifyInstance> {
     const encoded = await hashPassword(parsed.password);
     const now = new Date().toISOString();
     try {
-      db.prepare('INSERT INTO administrator(id, password_hash, created_at) VALUES (1, ?, ?)').run(encoded, now);
+      db.prepare('INSERT INTO administrator(id, username, password_hash, created_at) VALUES (1, ?, ?, ?)').run(parsed.username, encoded, now);
     } catch {
       return reply.code(409).send({ error: 'Administrator setup is already complete' });
     }
     return reply.code(201).send({ csrfToken: createSession(reply) });
   });
   app.post('/api/auth/login', { config: { rateLimit: { max: 8, timeWindow: '15 minutes' } } }, async (request, reply) => {
-    const parsed = z.object({ password: z.string().min(1).max(256) }).parse(request.body);
-    const row = db.prepare('SELECT password_hash FROM administrator WHERE id = 1').get() as { password_hash: string } | undefined;
+    const parsed = z.object({ username: usernameSchema, password: z.string().min(1).max(256) }).parse(request.body);
+    const row = db.prepare('SELECT password_hash FROM administrator WHERE id = 1 AND username = ? COLLATE NOCASE').get(parsed.username) as { password_hash: string } | undefined;
     if (!row || !(await verifyPassword(parsed.password, row.password_hash))) {
-      return reply.code(401).send({ error: 'Password is incorrect' });
+      return reply.code(401).send({ error: 'Username or password is incorrect' });
     }
     purgeExpiredSessions();
     return { csrfToken: createSession(reply) };
@@ -215,6 +219,7 @@ export async function buildServer(): Promise<FastifyInstance> {
     });
     try {
       await mkdir(root, { recursive: true, mode: 0o770 });
+      await mkdir(path.join(root, '.hosting-panel', 'data'), { recursive: true, mode: 0o770 });
       if (docRoot) await mkdir(path.join(root, docRoot), { recursive: true, mode: 0o770 });
       if (hostOperationsAvailable()) {
         await ensureSiteAccount(id);
@@ -727,7 +732,7 @@ export async function buildServer(): Promise<FastifyInstance> {
   if (process.env.NODE_ENV === 'production') {
     try {
       await app.register(fastifyStatic, { root: path.join(config.webDistDir, 'assets'), prefix: '/assets/', immutable: true, maxAge: '1y' });
-      app.get('/open-hosting-panel.svg', async (_request, reply) => reply.type('image/svg+xml').sendFile('open-hosting-panel.svg', config.webDistDir));
+      app.get('/morrow-panel.svg', async (_request, reply) => reply.type('image/svg+xml').sendFile('morrow-panel.svg', config.webDistDir));
       app.get('/*', async (request, reply) => {
         if (request.url.startsWith('/api/')) return reply.code(404).send({ error: 'Not found' });
         return reply.type('text/html; charset=utf-8').sendFile('index.html', config.webDistDir);

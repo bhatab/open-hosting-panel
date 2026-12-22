@@ -1,38 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActionIcon,
-  Alert,
-  AppShell,
-  Badge,
-  Button,
-  Center,
-  Code,
-  Container,
-  CopyButton,
-  Divider,
-  Group,
-  Loader,
-  Modal,
-  NumberInput,
-  PasswordInput,
-  Progress,
-  SegmentedControl,
-  Select,
-  Stack,
-  Table,
-  Tabs,
-  Text,
-  Textarea,
-  TextInput,
-  Title,
-  Tooltip,
-  useComputedColorScheme,
-  useMantineColorScheme,
-} from '@mantine/core';
-import { useForm } from '@mantine/form';
-import { notifications } from '@mantine/notifications';
 import { ArrowLeft, LogOut, Plus, RefreshCw, Search } from 'lucide-react';
 import { api, apiPatch, apiPost, setCsrfToken, uploadInChunks, type Website, type WebsiteType } from './api';
+import { AuthScreen } from './components/AuthScreen';
+import { WebsitesTable } from './components/WebsitesTable';
 
 type Session = { setupComplete: boolean; authenticated: boolean; csrfToken: string | null };
 type RuntimeCapabilities = Record<WebsiteType, boolean> & { directHttps: boolean; mariadb: boolean };
@@ -47,20 +17,30 @@ const typeLabels: Record<WebsiteType, string> = {
 };
 
 function notifyError(error: unknown) {
-  notifications.show({ closeButtonProps: { 'aria-label': 'Dismiss notification' }, title: 'Request failed', message: error instanceof Error ? error.message : 'Please try again.', color: 'red' });
+  window.dispatchEvent(new CustomEvent('morrow-notice', { detail: { tone: 'danger', message: error instanceof Error ? error.message : 'Please try again.' } }));
 }
 
 export function App() {
+  const [colorScheme, setColorScheme] = useState<'light' | 'dark'>(() => localStorage.getItem('morrow-theme') === 'dark' ? 'dark' : 'light');
+  const [notice, setNotice] = useState<{ tone: string; message: string } | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [websites, setWebsites] = useState<Website[]>([]);
   const [runtimes, setRuntimes] = useState<RuntimeCapabilities>({ static: true, php: false, node: false, nextjs: false, directHttps: false, mariadb: false });
   const [selected, setSelected] = useState<Website | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [deleteCandidate, setDeleteCandidate] = useState<Website | null>(null);
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const [section, setSection] = useState<AppSection>('websites');
   const [websiteTab, setWebsiteTab] = useState<string | null>('overview');
+
+  useEffect(() => { document.documentElement.dataset.bsTheme = colorScheme; localStorage.setItem('morrow-theme', colorScheme); }, [colorScheme]);
+  useEffect(() => {
+    const handler = (event: Event) => setNotice((event as CustomEvent<{ tone: string; message: string }>).detail);
+    window.addEventListener('morrow-notice', handler);
+    return () => window.removeEventListener('morrow-notice', handler);
+  }, []);
 
   async function refreshSession() {
     try {
@@ -101,13 +81,12 @@ export function App() {
     }
   }, [session?.authenticated]);
 
-  async function authenticate(password: string, setup: boolean) {
+  async function authenticate(username: string, password: string, setup: boolean) {
     setBusy(true);
     try {
-      const result = await apiPost<{ csrfToken: string }>(setup ? '/api/auth/setup' : '/api/auth/login', { password });
+      const result = await apiPost<{ csrfToken: string }>(setup ? '/api/auth/setup' : '/api/auth/login', { username, password });
       setCsrfToken(result.csrfToken);
       setSession({ setupComplete: true, authenticated: true, csrfToken: result.csrfToken });
-      notifications.show({ closeButtonProps: { 'aria-label': 'Dismiss notification' }, title: setup ? 'Administrator created' : 'Signed in', message: 'Websites are ready.', color: 'green' });
     } catch (error) {
       notifyError(error);
     } finally {
@@ -133,7 +112,6 @@ export function App() {
       const result = await apiPost<{ csrfToken: string }>('/api/auth/password', { currentPassword, newPassword });
       setCsrfToken(result.csrfToken);
       setSession((current) => current ? { ...current, csrfToken: result.csrfToken } : current);
-      notifications.show({ closeButtonProps: { 'aria-label': 'Dismiss notification' }, title: 'Password changed', message: 'Other panel sessions were signed out.', color: 'green' });
       return true;
     } catch (error) {
       notifyError(error);
@@ -155,7 +133,6 @@ export function App() {
       await apiPost('/api/websites', { name: data.name, type: data.type, domains: data.domains.split(',').map((domain) => domain.trim()).filter(Boolean) });
       setCreateOpen(false);
       await refreshWebsites();
-      notifications.show({ closeButtonProps: { 'aria-label': 'Dismiss notification' }, title: 'Website created', message: `${data.name} is configured.`, color: 'green' });
     } catch (error) {
       notifyError(error);
     } finally {
@@ -185,13 +162,11 @@ export function App() {
   }
 
   async function deleteWebsite(site: Website) {
-    if (!window.confirm(`Delete ${site.name} and all of its files? This cannot be undone.`)) return;
     setBusy(true);
     try {
       await api(`/api/websites/${site.id}`, { method: 'DELETE' });
       setSelected(null);
       await refreshWebsites();
-      notifications.show({ closeButtonProps: { 'aria-label': 'Dismiss notification' }, title: 'Website deleted', message: site.name, color: 'green' });
     } catch (error) {
       notifyError(error);
     } finally {
@@ -204,130 +179,56 @@ export function App() {
     return !needle || site.name.toLowerCase().includes(needle) || site.domains.some((domain) => domain.includes(needle));
   }), [websites, filter]);
 
-  if (loading) return <Center h="100vh"><Loader aria-label="Loading panel" /></Center>;
+  if (loading) return <main className="min-vh-100 d-flex align-items-center justify-content-center"><div className="spinner-border text-primary" role="status"><span className="visually-hidden">Loading</span></div></main>;
   if (!session?.authenticated) return <AuthScreen setup={!session?.setupComplete} busy={busy} onSubmit={authenticate} />;
 
   return (
-    <AppShell header={{ height: 58 }} padding="lg" className="panel-shell">
-      <AppShell.Header className="topbar">
-        <Container size="xl" h="100%" className="topbar-inner">
-          <Group justify="space-between" h="100%">
-            <Group gap="sm">
-              <img className="brand-logo" src="/open-hosting-panel.svg" alt="" />
-              <Text fw={700} size="sm">Open Hosting Panel</Text>
-            </Group>
-            <Tooltip label="Sign out">
-              <ActionIcon variant="subtle" color="gray" aria-label="Sign out" onClick={() => void logout()}><LogOut size={17} /></ActionIcon>
-            </Tooltip>
-          </Group>
-        </Container>
-      </AppShell.Header>
-      <AppShell.Main>
-        <Container size="xl" className="main-content">
-          <Tabs value={section} onChange={(value) => {
-            if (value === 'websites' || value === 'databases' || value === 'settings') {
-              setSection(value);
-              if (value !== 'websites') setSelected(null);
-            }
-          }}>
-            <Tabs.List aria-label="Panel sections">
-              <Tabs.Tab value="websites">Websites</Tabs.Tab>
-              {runtimes.mariadb && <Tabs.Tab value="databases">Databases</Tabs.Tab>}
-              <Tabs.Tab value="settings">Settings</Tabs.Tab>
-            </Tabs.List>
-            <Tabs.Panel value="websites" pt="lg">
-              {selected ? (
-                <WebsiteDetail site={selected} initialTab={websiteTab} busy={busy} directHttps={runtimes.directHttps} mariadb={runtimes.mariadb} onBack={() => { setSelected(null); setWebsiteTab('overview'); }} onUpdate={updateWebsite} onDelete={deleteWebsite} onRuntime={runtimeAction} />
-              ) : <>
-              <Group justify="space-between" align="flex-end" mb="lg" className="page-heading">
-                <div>
-                  <Title order={1} size="h2">Websites</Title>
-                  <Text c="dimmed" size="sm" mt={4}>Manage sites, domains, and application runtimes.</Text>
-                </div>
-                <Button leftSection={<Plus size={16} />} onClick={() => setCreateOpen(true)}>Create website</Button>
-              </Group>
-              <Group mb="md" justify="space-between" className="table-controls">
-                <TextInput aria-label="Search websites" placeholder="Search websites" leftSection={<Search size={15} />} value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
-                <Tooltip label="Refresh websites"><ActionIcon variant="default" aria-label="Refresh websites" onClick={() => void refreshWebsites()}><RefreshCw size={16} /></ActionIcon></Tooltip>
-              </Group>
-              <div className="table-wrap">
-                <Table verticalSpacing="sm" highlightOnHover className="website-table">
-                  <Table.Thead><Table.Tr><Table.Th>Website</Table.Th><Table.Th>Domain</Table.Th><Table.Th>Type</Table.Th><Table.Th>Status</Table.Th><Table.Th>Updated</Table.Th><Table.Th aria-label="Actions" /></Table.Tr></Table.Thead>
-                  <Table.Tbody>
-                    {visibleSites.map((site) => (
-                        <Table.Tr key={site.id} className="clickable-row" onClick={() => { setWebsiteTab('overview'); setSelected(site); }} tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setWebsiteTab('overview'); setSelected(site); } }}>
-                        <Table.Td><Text fw={600} size="sm">{site.name}</Text></Table.Td>
-                        <Table.Td><Text size="sm" c="dimmed">{site.domains[0]}</Text></Table.Td>
-                        <Table.Td><Text size="sm">{typeLabels[site.type]}</Text></Table.Td>
-                        <Table.Td><StatusBadge status={site.status} /></Table.Td>
-                        <Table.Td><Text size="sm" c="dimmed">{new Date(site.updatedAt).toLocaleDateString()}</Text></Table.Td>
-                        <Table.Td />
-                      </Table.Tr>
-                    ))}
-                    {visibleSites.length === 0 && <Table.Tr><Table.Td colSpan={6}><div className="empty-state"><Text fw={600}>{websites.length ? 'No matching websites' : 'No websites yet'}</Text><Text size="sm" c="dimmed">{websites.length ? 'Change the search to see other websites.' : 'Create a website to configure its domain and runtime.'}</Text></div></Table.Td></Table.Tr>}
-                  </Table.Tbody>
-                </Table>
-              </div>
-              </>}
-            </Tabs.Panel>
-            {runtimes.mariadb && <Tabs.Panel value="databases" pt="lg"><DatabasesPage onOpenWebsite={openWebsiteDatabase} /></Tabs.Panel>}
-            <Tabs.Panel value="settings" pt="lg"><PanelSettings busy={busy} onChangePassword={changeAdminPassword} /></Tabs.Panel>
-          </Tabs>
-        </Container>
-      </AppShell.Main>
+    <div className="min-vh-100">
+      {notice && <div className={`alert alert-${notice.tone} alert-dismissible position-fixed top-0 end-0 m-3 shadow`} style={{ zIndex: 1090 }} role="status">{notice.message}<button type="button" className="btn-close" aria-label="Dismiss" onClick={() => setNotice(null)} /></div>}
+      <header className="navbar bg-body border-bottom"><div className="container-xl"><a className="navbar-brand d-flex align-items-center gap-2 mb-0" href="#websites" onClick={(event) => { event.preventDefault(); setSection('websites'); setSelected(null); }}><img className="brand-logo" src="/morrow-panel.svg" alt="" /><span>Morrow Panel</span></a><button className="btn btn-outline-secondary btn-sm" type="button" aria-label="Sign out" onClick={() => void logout()}><LogOut size={16} /><span className={`ms-2 ${colorScheme === 'dark' ? 'text-white' : ''}`}>Sign out</span></button></div></header>
+      <main className="container-xl py-4">
+        <nav className="d-flex flex-wrap gap-2 mb-4" aria-label="Panel sections">
+          <button className="btn btn-light text-dark" style={{ backgroundColor: "#fff", borderColor: "#dee2e6", color: "#212529" }} type="button" aria-current={section === 'websites' ? 'page' : undefined} onClick={() => { setSection('websites'); setSelected(null); }}>Websites</button>
+          {runtimes.mariadb && <button className="btn btn-light text-dark" style={{ backgroundColor: "#fff", borderColor: "#dee2e6", color: "#212529" }} type="button" aria-current={section === 'databases' ? 'page' : undefined} onClick={() => { setSection('databases'); setSelected(null); }}>Databases</button>}
+          <button className="btn btn-light text-dark" style={{ backgroundColor: "#fff", borderColor: "#dee2e6", color: "#212529" }} type="button" aria-current={section === 'settings' ? 'page' : undefined} onClick={() => { setSection('settings'); setSelected(null); }}>Settings</button>
+        </nav>
+        {section === 'websites' && (selected ? <WebsiteDetail site={selected} initialTab={websiteTab} busy={busy} directHttps={runtimes.directHttps} mariadb={runtimes.mariadb} onBack={() => { setSelected(null); setWebsiteTab('overview'); }} onUpdate={updateWebsite} onDelete={async (site) => setDeleteCandidate(site)} onRuntime={runtimeAction} /> : <>
+          <div className="d-flex flex-column flex-sm-row align-items-sm-end justify-content-between gap-3 mb-4"><div><h1 className="h3 mb-1">Websites</h1><p className="text-body-secondary mb-0">Manage sites, domains, and application runtimes.</p></div><button className="btn btn-primary" type="button" onClick={() => setCreateOpen(true)}><Plus size={16} className="me-1" />Create website</button></div>
+          <div className="d-flex flex-column flex-sm-row gap-2 mb-3"><div className="input-group"><span className="input-group-text"><Search size={15} /></span><input className="form-control" aria-label="Search websites" placeholder="Search websites" value={filter} onChange={(event) => setFilter(event.currentTarget.value)} /></div><button className="btn btn-outline-secondary" type="button" aria-label="Refresh websites" onClick={() => void refreshWebsites()}><RefreshCw size={16} /><span className="ms-2 d-sm-none">Refresh</span></button></div>
+          <WebsitesTable sites={visibleSites} allCount={websites.length} onSelect={(site) => { setWebsiteTab('overview'); setSelected(site); }} />
+        </>)}
+        {section === 'databases' && runtimes.mariadb && <DatabasesPage onOpenWebsite={openWebsiteDatabase} />}
+        {section === 'settings' && <PanelSettings busy={busy} colorScheme={colorScheme} onColorScheme={setColorScheme} onChangePassword={changeAdminPassword} />}
+      </main>
       <CreateWebsiteModal opened={createOpen} busy={busy} runtimes={runtimes} onClose={() => setCreateOpen(false)} onSubmit={createWebsite} />
-    </AppShell>
-  );
-}
-
-function AuthScreen({ setup, busy, onSubmit }: { setup: boolean; busy: boolean; onSubmit: (password: string, setup: boolean) => Promise<void>; }) {
-  const form = useForm({ initialValues: { password: '', confirm: '' }, validate: {
-    password: (value) => value.length < 12 ? 'Use at least 12 characters' : null,
-    confirm: (value, values) => setup && value !== values.password ? 'Passwords do not match' : null,
-  } });
-  return (
-    <main className="auth-page">
-      <Container size={400}>
-        <div className="auth-brand"><img className="brand-logo brand-logo-large" src="/open-hosting-panel.svg" alt="" /><Text fw={700}>Open Hosting Panel</Text></div>
-        <div className="auth-panel">
-          <Title order={1} size="h2">{setup ? 'Create administrator' : 'Sign in'}</Title>
-          <Text c="dimmed" size="sm" mt={6} mb="lg">{setup ? 'Set the password for this panel.' : 'Enter your administrator password.'}</Text>
-          <form onSubmit={form.onSubmit((values) => void onSubmit(values.password, setup))}>
-            <Stack gap="md">
-              <PasswordInput label="Password" autoComplete={setup ? 'new-password' : 'current-password'} autoFocus required {...form.getInputProps('password')} />
-              {setup && <PasswordInput label="Confirm password" autoComplete="new-password" required {...form.getInputProps('confirm')} />}
-              <Button type="submit" loading={busy} fullWidth>{setup ? 'Create administrator' : 'Sign in'}</Button>
-            </Stack>
-          </form>
-        </div>
-      </Container>
-    </main>
+      {deleteCandidate && <ConfirmModal title="Delete website?" message={`Delete ${deleteCandidate.name} and all of its files? This cannot be undone.`} busy={busy} onCancel={() => setDeleteCandidate(null)} onConfirm={() => { const site = deleteCandidate; setDeleteCandidate(null); void deleteWebsite(site); }} />}
+    </div>
   );
 }
 
 function CreateWebsiteModal({ opened, busy, runtimes, onClose, onSubmit }: { opened: boolean; busy: boolean; runtimes: RuntimeCapabilities; onClose: () => void; onSubmit: (data: { name: string; type: WebsiteType; domains: string; }) => Promise<void>; }) {
-  const form = useForm({ initialValues: { name: '', type: 'static' as WebsiteType, domains: '' }, validate: {
-    name: (value) => value.trim() ? null : 'Enter a website name',
-    domains: (value) => value.split(',').some((domain) => domain.trim()) ? null : 'Enter at least one domain',
-  } });
-  return <Modal opened={opened} onClose={onClose} title="Create website" centered>
-    <form onSubmit={form.onSubmit((values) => void onSubmit(values))}>
-      <Stack gap="md">
-        <TextInput label="Website name" placeholder="Example site" required {...form.getInputProps('name')} />
-        <Select label="Application type" data={(Object.entries(typeLabels) as Array<[WebsiteType, string]>).filter(([type]) => runtimes[type]).map(([value, label]) => ({ value, label }))} allowDeselect={false} required {...form.getInputProps('type')} />
-        {(!runtimes.php || !runtimes.node || !runtimes.nextjs) && <Alert color="gray" title="Some runtimes unavailable">{[
-          !runtimes.php ? 'PHP' : '', !runtimes.node ? 'Node.js' : '', !runtimes.nextjs ? 'Next.js' : '',
-        ].filter(Boolean).join(', ')} runtime support is not installed in this environment.</Alert>}
-        <TextInput label="Domains" placeholder="example.com, www.example.com" description="Separate aliases with commas." required {...form.getInputProps('domains')} />
-        <Group justify="flex-end" mt="sm"><Button variant="default" onClick={onClose}>Cancel</Button><Button type="submit" loading={busy}>Create website</Button></Group>
-      </Stack>
+  const [name, setName] = useState('');
+  const [type, setType] = useState<WebsiteType>('static');
+  const [domains, setDomains] = useState('');
+  useEffect(() => { if (opened) { setName(''); setType('static'); setDomains(''); } }, [opened]);
+  if (!opened) return null;
+  const supported = (Object.entries(typeLabels) as Array<[WebsiteType, string]>).filter(([value]) => runtimes[value]);
+  return <><div className="modal d-block" role="dialog" aria-modal="true" aria-labelledby="create-website-title" onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}><div className="modal-dialog modal-dialog-centered"><div className="modal-content">
+    <form onSubmit={(event) => { event.preventDefault(); if (name.trim() && domains.split(',').some((domain) => domain.trim())) void onSubmit({ name: name.trim(), type, domains }); }}>
+      <div className="modal-header"><h2 className="modal-title fs-5" id="create-website-title">Create website</h2><button className="btn-close" type="button" aria-label="Close" onClick={onClose} /></div>
+      <div className="modal-body">
+        <div className="mb-3"><label className="form-label" htmlFor="website-name">Website name</label><input className="form-control" id="website-name" placeholder="Example site" value={name} onChange={(event) => setName(event.currentTarget.value)} required /></div>
+        <div className="mb-3"><label className="form-label" htmlFor="website-type">Application type</label><select className="form-select" id="website-type" value={type} onChange={(event) => setType(event.currentTarget.value as WebsiteType)}>{supported.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+        <div><label className="form-label" htmlFor="website-domains">Domains</label><input className="form-control" id="website-domains" placeholder="example.com, www.example.com" value={domains} onChange={(event) => setDomains(event.currentTarget.value)} required /><div className="form-text">Separate aliases with commas.</div></div>
+      </div>
+      <div className="modal-footer"><button className="btn btn-outline-secondary" type="button" onClick={onClose}>Cancel</button><button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create website'}</button></div>
     </form>
-  </Modal>;
+  </div></div></div><div className="modal-backdrop show" onClick={onClose} /> </>;
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const color = status === 'running' ? 'green' : status === 'disabled' ? 'gray' : status === 'failed' || status === 'unhealthy' ? 'red' : 'blue';
-  return <Badge color={color} variant="light" size="sm">{status}</Badge>;
+  const color = status === 'running' ? 'success' : status === 'disabled' ? 'secondary' : status === 'failed' || status === 'unhealthy' ? 'danger' : 'primary';
+  return <span className={`badge text-bg-${color}`}>{status}</span>;
 }
 
 type WebsitePatch = { enabled?: boolean; name?: string; domains?: string[]; documentRoot?: string; indexFiles?: string[]; errorPage404?: string; spaFallback?: boolean; startCommand?: string[]; buildCommand?: string[] | null; environment?: Record<string, string>; tlsCertificatePath?: string; tlsKeyPath?: string; forceHttps?: boolean; phpUploadLimitMb?: number; phpExecutionLimitSeconds?: number; };
@@ -335,18 +236,10 @@ function WebsiteDetail({ site, initialTab, busy, directHttps, mariadb, onBack, o
   const [tab, setTab] = useState<string | null>(initialTab);
   useEffect(() => setTab(initialTab), [site.id, initialTab]);
   return <>
-    <Button variant="subtle" color="gray" leftSection={<ArrowLeft size={15} />} onClick={onBack} mb="md">Websites</Button>
-    <Group justify="space-between" align="flex-start" mb="lg" className="page-heading">
-      <div><Title order={1} size="h2">{site.name}</Title><Group gap="xs" mt={6}><Text size="sm" c="dimmed">{site.domains.join(', ')}</Text><StatusBadge status={site.status} /></Group></div>
-      <Group><Button variant="default" loading={busy} onClick={() => void onUpdate(site.id, { enabled: !site.enabled })}>{site.enabled ? 'Disable' : 'Enable'}</Button><Button color="red" variant="light" loading={busy} onClick={() => void onDelete(site)}>Delete</Button></Group>
-    </Group>
-    <Tabs value={tab} onChange={setTab}>
-      <Tabs.List><Tabs.Tab value="overview">Overview</Tabs.Tab><Tabs.Tab value="files">Files</Tabs.Tab>{mariadb && <Tabs.Tab value="database">Database</Tabs.Tab>}<Tabs.Tab value="settings">Settings</Tabs.Tab></Tabs.List>
-      <Tabs.Panel value="overview" pt="lg"><Overview site={site} busy={busy} onRuntime={onRuntime} /></Tabs.Panel>
-      <Tabs.Panel value="files" pt="lg"><FilesPanel site={site} /></Tabs.Panel>
-      {mariadb && <Tabs.Panel value="database" pt="lg"><DatabasePanel site={site} /></Tabs.Panel>}
-      <Tabs.Panel value="settings" pt="lg"><Settings site={site} busy={busy} directHttps={directHttps} onUpdate={onUpdate} /></Tabs.Panel>
-    </Tabs>
+    <button className="btn btn-link link-secondary text-decoration-none px-0 mb-3" type="button" onClick={onBack}><ArrowLeft size={15} className="me-1" />Websites</button>
+    <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start gap-3 mb-4"><div><h1 className="h3 mb-1">{site.name}</h1><div className="d-flex flex-wrap align-items-center gap-2"><span className="text-body-secondary">{site.domains.join(', ')}</span><StatusBadge status={site.status} /></div></div><div className="d-flex gap-2"><button className="btn btn-outline-secondary" type="button" disabled={busy} onClick={() => void onUpdate(site.id, { enabled: !site.enabled })}>{site.enabled ? 'Disable' : 'Enable'}</button><button className="btn btn-outline-danger" type="button" disabled={busy} onClick={() => void onDelete(site)}>Delete</button></div></div>
+    <nav className="nav nav-tabs" aria-label="Website sections">{([['overview', 'Overview'], ['files', 'Files'], ...(mariadb ? [['database', 'Database']] : []), ['settings', 'Settings']] as Array<[string, string]>).map(([value, label]) => <button key={value} className={`nav-link ${tab === value ? 'active' : ''}`} type="button" aria-current={tab === value ? 'page' : undefined} onClick={() => setTab(value)}>{label}</button>)}</nav>
+    <div className="pt-4">{tab === 'overview' && <Overview site={site} busy={busy} onRuntime={onRuntime} />}{tab === 'files' && <FilesPanel site={site} />}{mariadb && tab === 'database' && <DatabasePanel site={site} />}{tab === 'settings' && <Settings site={site} busy={busy} directHttps={directHttps} onUpdate={onUpdate} />}</div>
   </>;
 }
 
@@ -361,15 +254,12 @@ function Overview({ site, busy, onRuntime }: { site: Website; busy: boolean; onR
     try { setPhpLog((await api<{ log: string }>(`/api/websites/${site.id}/php/logs`)).log); }
     catch (error) { notifyError(error); }
   }
-  return <Stack gap="md"><div className="details-grid">
-    <div className="detail-item"><Text size="xs" c="dimmed">Application type</Text><Text size="sm" fw={600}>{typeLabels[site.type]}</Text></div>
-    <div className="detail-item"><Text size="xs" c="dimmed">Document root</Text><Text size="sm" fw={600}>{site.documentRoot}</Text></div>
-    <div className="detail-item"><Text size="xs" c="dimmed">Last updated</Text><Text size="sm" fw={600}>{new Date(site.updatedAt).toLocaleString()}</Text></div>
-    <div className="detail-item"><Text size="xs" c="dimmed">Availability</Text><Text size="sm" fw={600}>{site.enabled ? 'Configured' : 'Disabled'}</Text><Text size="xs" c="dimmed">Public reachability is not checked yet.</Text></div>
+  return <div className="d-grid gap-4"><div className="row g-3">
+    {[['Application type', typeLabels[site.type]], ['Document root', site.documentRoot], ['Persistent data', '.hosting-panel/data'], ['Last updated', new Date(site.updatedAt).toLocaleString()], ['Availability', site.enabled ? 'Configured' : 'Disabled']].map(([label, value]) => <div key={label} className="col-sm-6 col-xl-4"><div className="card h-100"><div className="card-body"><div className="small text-body-secondary mb-1">{label}</div><div className="fw-semibold">{value}</div>{label === 'Persistent data' && <div className="small text-body-secondary mt-1">Node.js path: <code>PANEL_WEBSITE_DATA_DIR</code></div>}</div></div></div>)}
   </div>
-    {(site.type === 'node' || site.type === 'nextjs') && <><Group><Button loading={busy} disabled={!site.enabled || ['starting', 'restarting', 'running'].includes(site.status)} onClick={() => void onRuntime(site.id, 'start')}>Start</Button><Button variant="default" loading={busy} disabled={!['running', 'starting', 'restarting'].includes(site.status)} onClick={() => void onRuntime(site.id, 'stop')}>Stop</Button><Button variant="default" loading={busy} disabled={!site.enabled || site.status === 'restarting'} onClick={() => void onRuntime(site.id, 'restart')}>Restart</Button></Group><Textarea label="Recent runtime output" readOnly autosize minRows={5} maxRows={14} value={log} styles={{ input: { fontFamily: 'monospace' } }} /><DeploymentsPanel site={site} /></>}
-    {site.type === 'php' && <><Group justify="space-between"><Text fw={600} size="sm">Recent PHP error output</Text><Button variant="default" onClick={() => void refreshPhpLog()}>Refresh logs</Button></Group><Textarea aria-label="Recent PHP error output" readOnly autosize minRows={5} maxRows={14} value={phpLog} styles={{ input: { fontFamily: 'monospace' } }} /><DeploymentsPanel site={site} /></>}
-  </Stack>;
+    {(site.type === 'node' || site.type === 'nextjs') && <><div className="d-flex flex-wrap gap-2"><button className="btn btn-primary" disabled={busy || !site.enabled || ['starting', 'restarting', 'running'].includes(site.status)} onClick={() => void onRuntime(site.id, 'start')}>Start</button><button className="btn btn-outline-secondary" disabled={busy || !['running', 'starting', 'restarting'].includes(site.status)} onClick={() => void onRuntime(site.id, 'stop')}>Stop</button><button className="btn btn-outline-secondary" disabled={busy || !site.enabled || site.status === 'restarting'} onClick={() => void onRuntime(site.id, 'restart')}>Restart</button></div><label className="form-label" htmlFor="runtime-log">Recent runtime output</label><textarea className="form-control font-monospace" id="runtime-log" readOnly rows={8} value={log} /><DeploymentsPanel site={site} /></>}
+    {site.type === 'php' && <><div className="d-flex justify-content-between align-items-center"><h2 className="h6 mb-0">Recent PHP error output</h2><button className="btn btn-outline-secondary btn-sm" onClick={() => void refreshPhpLog()}>Refresh logs</button></div><textarea className="form-control font-monospace" aria-label="Recent PHP error output" readOnly rows={8} value={phpLog} /><DeploymentsPanel site={site} /></>}
+  </div>;
 }
 
 type Deployment = { id: string; state: string; releasePath: string | null; startedAt: string; finishedAt: string | null; exitCode: number | null; message: string | null };
@@ -377,6 +267,7 @@ function DeploymentsPanel({ site }: { site: Website }) {
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [log, setLog] = useState('');
   const [busy, setBusy] = useState(false);
+  const [rollbackCandidate, setRollbackCandidate] = useState<Deployment | null>(null);
   const active = deployments.find((deployment) => ['queued', 'preparing', 'installing', 'building', 'activating', 'rolling-back'].includes(deployment.state));
   async function load() {
     const result = await api<Deployment[]>(`/api/websites/${site.id}/deployments`);
@@ -405,15 +296,15 @@ function DeploymentsPanel({ site }: { site: Website }) {
     catch (error) { notifyError(error); }
   }
   async function rollback(deployment: Deployment) {
-    if (!window.confirm(`Restore the release from ${new Date(deployment.startedAt).toLocaleString()}?`)) return;
     try { await apiPost(`/api/websites/${site.id}/deployments/${deployment.id}/rollback`); await load(); }
     catch (error) { notifyError(error); }
   }
   const phpDeployment = site.type === 'php';
-  return <Stack gap="sm"><Divider /><Group justify="space-between"><div><Text fw={600} size="sm">{phpDeployment ? 'Composer dependencies' : 'Deployments'}</Text><Text c="dimmed" size="xs">{phpDeployment ? 'Composer runs in staging as the website account; the vendor directory and lockfile activate only after install succeeds.' : 'Builds run in isolated releases and activate only after a successful build and startup.'}</Text></div><Group><Button variant="default" disabled={!active} onClick={() => void cancel()}>Cancel job</Button><Button loading={busy} disabled={Boolean(active) || !site.enabled} onClick={() => void deploy()}>{phpDeployment ? 'Install dependencies' : 'Deploy uploaded files'}</Button></Group></Group>
-    <Textarea label="Latest deployment log" readOnly autosize minRows={5} maxRows={14} value={log} styles={{ input: { fontFamily: 'monospace' } }} />
-    {deployments.length > 0 && <Table><Table.Thead><Table.Tr><Table.Th>Started</Table.Th><Table.Th>State</Table.Th><Table.Th>Result</Table.Th><Table.Th /></Table.Tr></Table.Thead><Table.Tbody>{deployments.map((deployment) => <Table.Tr key={deployment.id}><Table.Td>{new Date(deployment.startedAt).toLocaleString()}</Table.Td><Table.Td><StatusBadge status={deployment.state} /></Table.Td><Table.Td>{deployment.message ?? '—'}</Table.Td><Table.Td>{(deployment.state === 'succeeded' || deployment.state === 'rolled_back') && <Button size="compact-sm" variant="subtle" onClick={() => void rollback(deployment)}>Roll back</Button>}</Table.Td></Table.Tr>)}</Table.Tbody></Table>}
-  </Stack>;
+  return <section className="border-top pt-4 d-grid gap-3"><div className="d-flex flex-column flex-xl-row justify-content-between gap-3"><div><h2 className="h6 mb-1">{phpDeployment ? 'Composer dependencies' : 'Deployments'}</h2><p className="small text-body-secondary mb-0">{phpDeployment ? 'Composer installs run as the website account and activate after success.' : 'Deployments build in an isolated release and activate after success.'}</p></div><div className="d-flex gap-2"><button className="btn btn-outline-secondary" type="button" disabled={!active} onClick={() => void cancel()}>Cancel job</button><button className="btn btn-primary" type="button" disabled={busy || Boolean(active) || !site.enabled} onClick={() => void deploy()}>{busy ? 'Working…' : phpDeployment ? 'Install dependencies' : 'Deploy uploaded files'}</button></div></div>
+    <div><label className="form-label" htmlFor="deployment-log">Latest deployment log</label><textarea id="deployment-log" className="form-control font-monospace" readOnly rows={8} value={log} /></div>
+    {deployments.length > 0 && <div className="table-responsive"><table className="table table-sm align-middle"><thead><tr><th>Started</th><th>State</th><th>Result</th><th /></tr></thead><tbody>{deployments.map((deployment) => <tr key={deployment.id}><td>{new Date(deployment.startedAt).toLocaleString()}</td><td><StatusBadge status={deployment.state} /></td><td>{deployment.message ?? '—'}</td><td className="text-end">{(deployment.state === 'succeeded' || deployment.state === 'rolled_back') && <button className="btn btn-sm btn-outline-secondary" type="button" onClick={() => setRollbackCandidate(deployment)}>Roll back</button>}</td></tr>)}</tbody></table></div>}
+    {rollbackCandidate && <ConfirmModal title="Restore release?" message={`Restore the release from ${new Date(rollbackCandidate.startedAt).toLocaleString()}?`} busy={false} onCancel={() => setRollbackCandidate(null)} onConfirm={() => { const deployment = rollbackCandidate; setRollbackCandidate(null); void rollback(deployment); }} />}
+  </section>;
 }
 
 type FileItem = { name: string; type: 'file' | 'directory' | 'link'; size: number; modifiedAt: string };
@@ -426,6 +317,8 @@ function FilesPanel({ site }: { site: Website }) {
   const [editor, setEditor] = useState<{ path: string; content: string } | null>(null);
   const [editorBusy, setEditorBusy] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ name: string; value: number } | null>(null);
+  const [inputDialog, setInputDialog] = useState<{ title: string; label: string; value: string; submit: (value: string) => void } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{ title: string; message: string; submit: () => void } | null>(null);
   const uploading = useRef(false);
   async function load(pathname: string, nextOffset = 0) {
     setLoadingFiles(true);
@@ -469,49 +362,35 @@ function FilesPanel({ site }: { site: Website }) {
         localStorage.removeItem(storageKey);
       }
       await load(currentPath);
-      notifications.show({ closeButtonProps: { 'aria-label': 'Dismiss notification' }, title: 'Upload complete', message: `${queue.length} file${queue.length === 1 ? '' : 's'} uploaded.`, color: 'green' });
     } catch (error) { await load(currentPath); notifyError(error); }
     finally { uploading.current = false; setUploadProgress(null); }
   }
   function rename(item: FileItem) {
     const oldPath = [currentPath, item.name].filter(Boolean).join('/');
-    const next = window.prompt('New path (relative to the website root)', oldPath);
-    if (next && next !== oldPath) void apiPost(`/api/websites/${site.id}/files/rename`, { path: oldPath, newPath: next }).then(() => load(currentPath)).catch(notifyError);
+    setInputDialog({ title: 'Rename file', label: 'New path (relative to the website root)', value: oldPath, submit: (next) => { if (next && next !== oldPath) void apiPost(`/api/websites/${site.id}/files/rename`, { path: oldPath, newPath: next }).then(() => load(currentPath)).catch(notifyError); } });
   }
   function extract(item: FileItem) {
     const relative = [currentPath, item.name].filter(Boolean).join('/');
-    if (window.confirm(`Extract ${item.name} into a new directory beside the archive?`)) void apiPost(`/api/websites/${site.id}/files/extract`, { path: relative }).then(() => load(currentPath)).catch(notifyError);
+    setConfirmDialog({ title: 'Extract archive?', message: `Extract ${item.name} into a new directory beside the archive?`, submit: () => void apiPost(`/api/websites/${site.id}/files/extract`, { path: relative }).then(() => load(currentPath)).catch(notifyError) });
   }
-  return <Stack gap="md" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void uploadFiles(event.dataTransfer.files); }}>
-    <Group justify="space-between"><Group><Button variant="subtle" disabled={!currentPath} onClick={() => void load(currentPath.split('/').slice(0, -1).join('/'))}>Up</Button><Text size="sm" c="dimmed">/{currentPath}</Text></Group><Group><Button variant="default" onClick={() => { const next = window.prompt('Directory name'); if (next) void apiPost(`/api/websites/${site.id}/files/directory`, { path: [currentPath, next].filter(Boolean).join('/') }).then(() => load(currentPath)).catch(notifyError); }}>New directory</Button><Button component="label" variant="default" disabled={uploadProgress !== null}>Upload folder<input hidden type="file" multiple webkitdirectory="" onChange={(event) => { const input = event.currentTarget; if (input.files?.length) void uploadFiles(input.files).finally(() => { input.value = ''; }); }} /></Button><Button component="label" disabled={uploadProgress !== null}>Upload files<input hidden type="file" multiple onChange={(event) => { const input = event.currentTarget; if (input.files?.length) void uploadFiles(input.files).finally(() => { input.value = ''; }); }} /></Button><Button variant="default" onClick={() => { const name = window.prompt('Text file name'); if (!name) return; const relative = [currentPath, name].filter(Boolean).join('/'); void apiPost(`/api/websites/${site.id}/files/text`, { path: relative, content: '', createOnly: true }).then(() => openEditor(name)).catch(notifyError); }}>New text file</Button></Group></Group>
-    <Text size="xs" c="dimmed">Drop files here to upload them to this directory, or use Upload folder to preserve a folder’s structure.</Text>
-    {uploadProgress && <Stack gap={4}><Text size="xs">Uploading {uploadProgress.name} · {uploadProgress.value}%</Text><Progress value={uploadProgress.value} aria-label={`Uploading ${uploadProgress.name}`} /></Stack>}
-    <div className="table-wrap"><Table><Table.Thead><Table.Tr><Table.Th>Name</Table.Th><Table.Th>Size</Table.Th><Table.Th>Modified</Table.Th><Table.Th /></Table.Tr></Table.Thead><Table.Tbody>
-      {loadingFiles ? <Table.Tr><Table.Td colSpan={4}><Center p="lg"><Loader size="sm" /></Center></Table.Td></Table.Tr> : items.map((item) => <Table.Tr key={item.name}><Table.Td>{item.type === 'directory' ? <Button variant="subtle" size="compact-sm" onClick={() => void load([currentPath, item.name].filter(Boolean).join('/'))}>{item.name}/</Button> : item.name}</Table.Td><Table.Td>{item.type === 'directory' ? '—' : formatBytes(item.size)}</Table.Td><Table.Td>{new Date(item.modifiedAt).toLocaleString()}</Table.Td><Table.Td><Group gap={4} justify="flex-end">{item.type === 'file' && <><Button component="a" href={`/api/websites/${site.id}/files/download?path=${encodeURIComponent([currentPath, item.name].filter(Boolean).join('/'))}`} size="compact-sm" variant="subtle">Download</Button><Button size="compact-sm" variant="subtle" onClick={() => void openEditor(item.name)}>Edit</Button>{/\.zip$/i.test(item.name) && <Button size="compact-sm" variant="subtle" onClick={() => extract(item)}>Extract</Button>}</>}<Button size="compact-sm" variant="subtle" onClick={() => rename(item)}>Rename</Button><Button variant="subtle" size="compact-sm" color="red" onClick={() => { if (window.confirm(`Delete ${item.name}?`)) void api(`/api/websites/${site.id}/files?path=${encodeURIComponent([currentPath, item.name].filter(Boolean).join('/'))}`, { method: 'DELETE' }).then(() => load(currentPath)).catch(notifyError); }}>Delete</Button></Group></Table.Td></Table.Tr>)}
-      {!loadingFiles && items.length === 0 && <Table.Tr><Table.Td colSpan={4}><Text ta="center" c="dimmed" size="sm" p="lg">This directory is empty.</Text></Table.Td></Table.Tr>}
-    </Table.Tbody></Table></div>
-    {totalFiles > 200 && <Group justify="space-between"><Text size="xs" c="dimmed">Showing {offset + 1}–{Math.min(offset + items.length, totalFiles)} of {totalFiles} entries</Text><Group gap="xs"><Button size="compact-sm" variant="default" disabled={offset === 0 || loadingFiles} onClick={() => void load(currentPath, Math.max(0, offset - 200))}>Previous</Button><Button size="compact-sm" variant="default" disabled={offset + 200 >= totalFiles || loadingFiles} onClick={() => void load(currentPath, offset + 200)}>Next</Button></Group></Group>}
-    <Modal opened={editor !== null} onClose={() => setEditor(null)} title={editor?.path} size="xl" centered>
-      <Stack>
-        <Textarea
-          label="File contents"
-          autosize
-          minRows={16}
-          maxRows={28}
-          styles={{ input: { fontFamily: 'monospace' } }}
-          value={editor?.content ?? ''}
-          onChange={(event) => {
-            const content = event.currentTarget.value;
-            setEditor((current) => current ? { ...current, content } : current);
-          }}
-        />
-        <Group justify="flex-end">
-          <Button variant="default" onClick={() => setEditor(null)}>Cancel</Button>
-          <Button loading={editorBusy} onClick={() => void saveEditor()}>Save file</Button>
-        </Group>
-      </Stack>
-    </Modal>
-  </Stack>;
+  return <div className="d-grid gap-3" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void uploadFiles(event.dataTransfer.files); }}>
+    <div className="d-flex flex-column flex-lg-row justify-content-between gap-3"><div className="d-flex align-items-center gap-2"><button className="btn btn-outline-secondary btn-sm" type="button" disabled={!currentPath} onClick={() => void load(currentPath.split('/').slice(0, -1).join('/'))}>Up</button><span className="font-monospace text-body-secondary">/{currentPath}</span></div><div className="d-flex flex-wrap gap-2">
+      <button className="btn btn-outline-secondary btn-sm" onClick={() => setInputDialog({ title: 'New directory', label: 'Directory name', value: '', submit: (next) => { if (next) void apiPost(`/api/websites/${site.id}/files/directory`, { path: [currentPath, next].filter(Boolean).join('/') }).then(() => load(currentPath)).catch(notifyError); } })}>New directory</button>
+      <label className={`btn btn-primary btn-sm mb-0 ${uploadProgress ? 'disabled' : ''}`}>Upload files<input className="visually-hidden" type="file" multiple disabled={uploadProgress !== null} onChange={(event) => { const input = event.currentTarget; if (input.files?.length) void uploadFiles(input.files).finally(() => { input.value = ''; }); }} /></label>
+      <label className={`btn btn-outline-primary btn-sm mb-0 ${uploadProgress ? 'disabled' : ''}`}>Upload folder<input className="visually-hidden" type="file" multiple webkitdirectory="" disabled={uploadProgress !== null} onChange={(event) => { const input = event.currentTarget; if (input.files?.length) void uploadFiles(input.files).finally(() => { input.value = ''; }); }} /></label>
+      <button className="btn btn-outline-secondary btn-sm" onClick={() => setInputDialog({ title: 'New text file', label: 'File name', value: '', submit: (name) => { if (!name) return; const relative = [currentPath, name].filter(Boolean).join('/'); void apiPost(`/api/websites/${site.id}/files/text`, { path: relative, content: '', createOnly: true }).then(() => openEditor(name)).catch(notifyError); } })}>New text file</button>
+    </div></div>
+    <p className="small text-body-secondary mb-0">Drop files here to upload them. Folder uploads preserve their directory structure.</p>
+    {uploadProgress && <div><div className="small mb-1">Uploading {uploadProgress.name} · {uploadProgress.value}%</div><div className="progress" role="progressbar" aria-label={`Uploading ${uploadProgress.name}`} aria-valuenow={uploadProgress.value} aria-valuemin={0} aria-valuemax={100}><div className="progress-bar" style={{ width: `${uploadProgress.value}%` }} /></div></div>}
+    <div className="table-responsive border rounded"><table className="table table-hover align-middle mb-0"><thead><tr><th>Name</th><th>Size</th><th>Modified</th><th className="text-end">Actions</th></tr></thead><tbody>
+      {loadingFiles ? <tr><td colSpan={4} className="text-center py-4"><span className="spinner-border spinner-border-sm" role="status"><span className="visually-hidden">Loading files</span></span></td></tr> : items.map((item) => <tr key={item.name}><td>{item.type === 'directory' ? <button className="btn btn-link p-0 text-decoration-none" onClick={() => void load([currentPath, item.name].filter(Boolean).join('/'))}>{item.name}/</button> : item.name}</td><td>{item.type === 'directory' ? '—' : formatBytes(item.size)}</td><td>{new Date(item.modifiedAt).toLocaleString()}</td><td><div className="d-flex flex-wrap justify-content-end gap-1">{item.type === 'file' && <><a className="btn btn-sm btn-outline-secondary" href={`/api/websites/${site.id}/files/download?path=${encodeURIComponent([currentPath, item.name].filter(Boolean).join('/'))}`}>Download</a><button className="btn btn-sm btn-outline-secondary" onClick={() => void openEditor(item.name)}>Edit</button>{/\.zip$/i.test(item.name) && <button className="btn btn-sm btn-outline-secondary" onClick={() => extract(item)}>Extract</button>}</>}<button className="btn btn-sm btn-outline-secondary" onClick={() => rename(item)}>Rename</button><button className="btn btn-sm btn-outline-danger" onClick={() => setConfirmDialog({ title: 'Delete file?', message: `Delete ${item.name}?`, submit: () => void api(`/api/websites/${site.id}/files?path=${encodeURIComponent([currentPath, item.name].filter(Boolean).join('/'))}`, { method: 'DELETE' }).then(() => load(currentPath)).catch(notifyError) })}>Delete</button></div></td></tr>)}
+      {!loadingFiles && items.length === 0 && <tr><td colSpan={4} className="text-center text-body-secondary py-4">This directory is empty.</td></tr>}
+    </tbody></table></div>
+    {totalFiles > 200 && <div className="d-flex justify-content-between align-items-center"><span className="small text-body-secondary">Showing {offset + 1}–{Math.min(offset + items.length, totalFiles)} of {totalFiles} entries</span><div className="btn-group btn-group-sm"><button className="btn btn-outline-secondary" disabled={offset === 0 || loadingFiles} onClick={() => void load(currentPath, Math.max(0, offset - 200))}>Previous</button><button className="btn btn-outline-secondary" disabled={offset + 200 >= totalFiles || loadingFiles} onClick={() => void load(currentPath, offset + 200)}>Next</button></div></div>}
+    {inputDialog && <InputModal title={inputDialog.title} label={inputDialog.label} value={inputDialog.value} onCancel={() => setInputDialog(null)} onSubmit={(value) => { inputDialog.submit(value); setInputDialog(null); }} />}
+    {confirmDialog && <ConfirmModal title={confirmDialog.title} message={confirmDialog.message} busy={false} onCancel={() => setConfirmDialog(null)} onConfirm={() => { confirmDialog.submit(); setConfirmDialog(null); }} />}
+    {editor && <><div className="modal d-block" role="dialog" aria-modal="true" aria-labelledby="editor-title"><div className="modal-dialog modal-xl modal-dialog-centered"><div className="modal-content"><div className="modal-header"><h2 className="modal-title fs-5" id="editor-title">{editor.path}</h2><button className="btn-close" aria-label="Close" onClick={() => setEditor(null)} /></div><div className="modal-body"><label className="form-label" htmlFor="file-contents">File contents</label><textarea className="form-control font-monospace" id="file-contents" rows={20} value={editor.content} onChange={(event) => { const content = event.currentTarget.value; setEditor((current) => current ? { ...current, content } : current); }} /></div><div className="modal-footer"><button className="btn btn-outline-secondary" onClick={() => setEditor(null)}>Cancel</button><button className="btn btn-primary" disabled={editorBusy} onClick={() => void saveEditor()}>{editorBusy ? 'Saving…' : 'Save file'}</button></div></div></div></div><div className="modal-backdrop show" /></>}
+  </div>;
 }
 
 function formatBytes(value: number) {
@@ -530,41 +409,11 @@ function DatabasesPage({ onOpenWebsite }: { onOpenWebsite: (websiteId: string) =
     finally { setLoading(false); }
   }
   useEffect(() => { void refresh(); }, []);
-  return <>
-    <Group justify="space-between" align="flex-end" mb="lg" className="page-heading">
-      <div><Title order={1} size="h2">Databases</Title><Text c="dimmed" size="sm" mt={4}>MariaDB databases managed by this panel.</Text></div>
-      <Tooltip label="Refresh databases"><ActionIcon variant="default" aria-label="Refresh databases" onClick={() => void refresh()}><RefreshCw size={16} /></ActionIcon></Tooltip>
-    </Group>
-    <div className="table-wrap"><Table verticalSpacing="sm"><Table.Thead><Table.Tr><Table.Th>Website</Table.Th><Table.Th>Domain</Table.Th><Table.Th>Database</Table.Th><Table.Th>Username</Table.Th><Table.Th>Created</Table.Th><Table.Th /></Table.Tr></Table.Thead>
-      <Table.Tbody>
-        {loading ? <Table.Tr><Table.Td colSpan={6}><Center p="lg"><Loader size="sm" /></Center></Table.Td></Table.Tr> : databases.map((database) => <Table.Tr key={database.websiteId ?? database.name}>
-          <Table.Td><Text fw={600} size="sm">{database.websiteName}</Text></Table.Td><Table.Td>{database.domain}</Table.Td><Table.Td><Code>{database.name}</Code></Table.Td><Table.Td><Code>{database.username}</Code></Table.Td><Table.Td>{database.createdAt ? new Date(database.createdAt).toLocaleDateString() : '—'}</Table.Td>
-          <Table.Td><Button size="compact-sm" variant="subtle" onClick={() => database.websiteId && onOpenWebsite(database.websiteId)}>Open website</Button></Table.Td>
-        </Table.Tr>)}
-        {!loading && databases.length === 0 && <Table.Tr><Table.Td colSpan={6}><div className="empty-state"><Text fw={600}>No databases yet</Text><Text size="sm" c="dimmed">Create a MariaDB database from a website’s Database tab.</Text></div></Table.Td></Table.Tr>}
-      </Table.Tbody>
-    </Table></div>
-  </>;
+  return <><div className="d-flex justify-content-between align-items-end mb-4"><div><h1 className="h3 mb-1">Databases</h1><p className="text-body-secondary mb-0">MariaDB databases managed by this panel.</p></div><button className="btn btn-outline-secondary" aria-label="Refresh databases" onClick={() => void refresh()}><RefreshCw size={16} /></button></div><div className="table-responsive border rounded"><table className="table table-hover align-middle mb-0"><thead><tr><th>Website</th><th>Domain</th><th>Database</th><th>Username</th><th>Created</th><th /></tr></thead><tbody>{loading ? <tr><td colSpan={6} className="text-center py-4"><span className="spinner-border spinner-border-sm" role="status" /></td></tr> : databases.map((database) => <tr key={database.websiteId ?? database.name}><td className="fw-semibold">{database.websiteName}</td><td>{database.domain}</td><td><code>{database.name}</code></td><td><code>{database.username}</code></td><td>{database.createdAt ? new Date(database.createdAt).toLocaleDateString() : '—'}</td><td><button className="btn btn-sm btn-outline-secondary" onClick={() => database.websiteId && onOpenWebsite(database.websiteId)}>Open website</button></td></tr>)}{!loading && databases.length === 0 && <tr><td colSpan={6} className="text-center text-body-secondary py-4">No databases yet. Create one from a website’s Database tab.</td></tr>}</tbody></table></div></>;
 }
 
-function PanelSettings({ busy, onChangePassword }: { busy: boolean; onChangePassword: (currentPassword: string, newPassword: string) => Promise<boolean> }) {
-  const { setColorScheme } = useMantineColorScheme();
-  const computedColorScheme = useComputedColorScheme('light');
-  const form = useForm({ initialValues: { currentPassword: '', newPassword: '', confirmPassword: '' }, validate: {
-    currentPassword: (value) => value ? null : 'Enter your current password',
-    newPassword: (value) => value.length < 12 ? 'Use at least 12 characters' : null,
-    confirmPassword: (value, values) => value === values.newPassword ? null : 'Passwords do not match',
-  } });
-  return <Stack maw={520} gap="md">
-    <div><Title order={2} size="h3">Settings</Title></div>
-    <Stack gap="xs">
-      <Text fw={600} size="sm">Color scheme</Text>
-      <SegmentedControl aria-label="Color scheme" value={computedColorScheme} onChange={(value) => setColorScheme(value as 'light' | 'dark')} data={[{ label: 'Light', value: 'light' }, { label: 'Dark', value: 'dark' }]} />
-    </Stack>
-    <form onSubmit={form.onSubmit(async (values) => { if (await onChangePassword(values.currentPassword, values.newPassword)) form.reset(); })}>
-      <Stack gap="md"><PasswordInput label="Current password" autoComplete="current-password" required {...form.getInputProps('currentPassword')} /><PasswordInput label="New password" autoComplete="new-password" description="Use at least 12 characters." required {...form.getInputProps('newPassword')} /><PasswordInput label="Confirm new password" autoComplete="new-password" required {...form.getInputProps('confirmPassword')} /><Text size="xs" c="dimmed">Changing the password signs out all other panel sessions.</Text><Group justify="flex-end"><Button type="submit" loading={busy}>Change password</Button></Group></Stack>
-    </form>
-  </Stack>;
+function PanelSettings({ busy, colorScheme, onColorScheme, onChangePassword }: { busy: boolean; colorScheme: 'light' | 'dark'; onColorScheme: (value: 'light' | 'dark') => void; onChangePassword: (currentPassword: string, newPassword: string) => Promise<boolean> }) {
+  return <section className="card" style={{ maxWidth: 560 }}><div className="card-body"><h1 className="h3 mb-4">Settings</h1><label className="form-label" htmlFor="color-scheme">Color scheme</label><select id="color-scheme" className="form-select mb-4" value={colorScheme} onChange={(event) => onColorScheme(event.currentTarget.value as 'light' | 'dark')}><option value="light">Light</option><option value="dark">Dark</option></select><h2 className="h5">Administrator password</h2><form onSubmit={(event) => { event.preventDefault(); const formElement = event.currentTarget; const data = new FormData(formElement); const current = String(data.get('currentPassword')); const next = String(data.get('newPassword')); const confirm = String(data.get('confirmPassword')); if (next.length < 12 || next !== confirm) { notifyError(new Error(next.length < 12 ? 'Use at least 12 characters.' : 'Passwords do not match.')); return; } void onChangePassword(current, next).then((ok) => { if (ok) formElement.reset(); }); }}><div className="mb-3"><label className="form-label" htmlFor="current-password">Current password</label><input id="current-password" name="currentPassword" type="password" autoComplete="current-password" className="form-control" required /></div><div className="mb-3"><label className="form-label" htmlFor="new-password">New password</label><input id="new-password" name="newPassword" type="password" autoComplete="new-password" minLength={12} className="form-control" required /><div className="form-text">Use at least 12 characters.</div></div><div className="mb-3"><label className="form-label" htmlFor="confirm-password">Confirm new password</label><input id="confirm-password" name="confirmPassword" type="password" autoComplete="new-password" className="form-control" required /></div><p className="small text-body-secondary">Changing the password signs out other panel sessions.</p><button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</button></form></div></section>;
 }
 
 function DatabasePanel({ site }: { site: Website }) {
@@ -572,107 +421,41 @@ function DatabasePanel({ site }: { site: Website }) {
   const [password, setPassword] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  async function refresh() {
-    const result = await api<{ database: ManagedDatabase | null }>(`/api/websites/${site.id}/database`);
-    setDatabase(result.database);
-  }
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  async function refresh() { setDatabase((await api<{ database: ManagedDatabase | null }>(`/api/websites/${site.id}/database`)).database); }
   useEffect(() => { void refresh().catch(notifyError).finally(() => setLoading(false)); }, [site.id]);
-  async function create() {
-    setBusy(true);
-    try {
-      const result = await apiPost<{ database: ManagedDatabase & { password: string } }>(`/api/websites/${site.id}/database`);
-      setDatabase(result.database);
-      setPassword(result.database.password);
-      notifications.show({ closeButtonProps: { 'aria-label': 'Dismiss notification' }, title: 'Database created', message: 'Copy the generated password now. It is only shown once.', color: 'green' });
-    } catch (error) { notifyError(error); } finally { setBusy(false); }
-  }
-  async function remove() {
-    if (!window.confirm('Delete this database and its user? Database contents will be permanently removed.')) return;
-    setBusy(true);
-    try {
-      await api(`/api/websites/${site.id}/database`, { method: 'DELETE' });
-      setDatabase(null);
-      setPassword(null);
-      notifications.show({ closeButtonProps: { 'aria-label': 'Dismiss notification' }, title: 'Database deleted', message: 'The database and its user were removed.', color: 'green' });
-    } catch (error) { notifyError(error); } finally { setBusy(false); }
-  }
-  if (loading) return <Center py="xl"><Loader size="sm" /></Center>;
-  return <Stack maw={640} gap="md">
-    <div><Title order={3} size="h4">MariaDB</Title><Text c="dimmed" size="sm" mt={4}>Manage one database and restricted user for this website.</Text></div>
-    {database ? <>
-      <div className="details-grid">
-        <div className="detail-item"><Text size="xs" c="dimmed">Database</Text><Code>{database.name}</Code></div>
-        <div className="detail-item"><Text size="xs" c="dimmed">Username</Text><Code>{database.username}</Code></div>
-        <div className="detail-item"><Text size="xs" c="dimmed">Host</Text><Code>{database.host}</Code></div>
-      </div>
-      {password && <Alert color="yellow" title="Copy the password now">The panel does not store this password and cannot show it again. If you lose it, delete and recreate the database.</Alert>}
-      {password && <Group><TextInput label="Generated password" value={password} readOnly style={{ flex: 1 }} /><CopyButton value={password}>{({ copied, copy }) => <Button mt="auto" variant="default" onClick={copy}>{copied ? 'Copied' : 'Copy password'}</Button>}</CopyButton></Group>}
-      <Button color="red" variant="light" loading={busy} onClick={() => void remove()}>Delete database</Button>
-    </> : <>
-      <Text size="sm" c="dimmed">No managed database exists for this website. Creation generates a unique database, a localhost-only user, and a random password.</Text>
-      <Button loading={busy} onClick={() => void create()}>Create database</Button>
-    </>}
-  </Stack>;
+  async function create() { setBusy(true); try { const result = await apiPost<{ database: ManagedDatabase & { password: string } }>(`/api/websites/${site.id}/database`); setDatabase(result.database); setPassword(result.database.password); } catch (error) { notifyError(error); } finally { setBusy(false); } }
+  async function remove() { setBusy(true); try { await api(`/api/websites/${site.id}/database`, { method: 'DELETE' }); setDatabase(null); setPassword(null); setConfirmDelete(false); } catch (error) { notifyError(error); } finally { setBusy(false); } }
+  if (loading) return <div className="text-center py-5"><span className="spinner-border spinner-border-sm" role="status"><span className="visually-hidden">Loading database</span></span></div>;
+  return <section className="card" style={{ maxWidth: 640 }}><div className="card-body"><h2 className="h4">MariaDB</h2><p className="text-body-secondary">Manage one database and restricted user for this website.</p>{database ? <><dl className="row"><dt className="col-sm-3">Database</dt><dd className="col-sm-9"><code>{database.name}</code></dd><dt className="col-sm-3">Username</dt><dd className="col-sm-9"><code>{database.username}</code></dd><dt className="col-sm-3">Host</dt><dd className="col-sm-9"><code>{database.host}</code></dd></dl>{password && <><div className="alert alert-warning">Copy the generated password now. It is only shown once.</div><label className="form-label" htmlFor="database-password">Generated password</label><div className="input-group mb-3"><input id="database-password" className="form-control font-monospace" readOnly value={password} /><button className="btn btn-outline-secondary" onClick={() => void navigator.clipboard.writeText(password)}>Copy</button></div></>}<button className="btn btn-outline-danger" onClick={() => setConfirmDelete(true)} disabled={busy}>Delete database</button></> : <><p>No managed database exists for this website. Creation generates a unique database, a localhost-only user, and a random password.</p><button className="btn btn-primary" onClick={() => void create()} disabled={busy}>{busy ? 'Creating…' : 'Create database'}</button></>}</div>{confirmDelete && <ConfirmModal title="Delete database?" message="Database contents and its user will be permanently removed." busy={busy} onCancel={() => setConfirmDelete(false)} onConfirm={() => void remove()} />}</section>;
 }
 
 function Settings({ site, busy, directHttps, onUpdate }: { site: Website; busy: boolean; directHttps: boolean; onUpdate: (id: string, patch: WebsitePatch) => Promise<void>; }) {
-  const form = useForm({ initialValues: { name: site.name, domains: site.domains.join(', '), documentRoot: site.documentRoot,
-    indexFiles: site.indexFiles.join(', '), errorPage404: site.errorPage404 ?? '', spaFallback: site.spaFallback,
-    tlsCertificatePath: site.tlsCertificatePath ?? '', tlsKeyPath: site.tlsKeyPath ?? '', forceHttps: site.forceHttps,
-    startCommand: JSON.stringify(site.startCommand ? JSON.parse(site.startCommand) : site.type === 'nextjs' ? ['npm', 'run', 'start'] : ['node', 'server.js'], null, 2),
-    buildCommand: JSON.stringify(site.buildCommand ? JSON.parse(site.buildCommand) : ['npm', 'run', 'build'], null, 2),
-    environment: JSON.stringify(site.environment ?? {}, null, 2),
-    phpUploadLimitMb: site.phpUploadLimitMb,
-    phpExecutionLimitSeconds: site.phpExecutionLimitSeconds }, validate: {
-    name: (value) => value.trim() ? null : 'Enter a website name',
-    domains: (value) => value.split(',').some((domain) => domain.trim()) ? null : 'Enter at least one domain',
-    documentRoot: (value) => value.startsWith('/') || value.split('/').includes('..') ? 'Use a relative path inside the website' : null,
-    indexFiles: (value) => value.split(',').some((file) => file.trim()) ? null : 'Enter at least one index filename',
-    errorPage404: (value) => value && (value.includes('/') || value === '.' || value === '..') ? 'Use a filename inside the document root' : null,
-  } });
-  return <Stack maw={560} gap="md">
-    <form onSubmit={form.onSubmit((values) => {
-      try {
-        const runtimePatch: Partial<WebsitePatch> = {};
-        if (site.type === 'node' || site.type === 'nextjs') {
-          const startCommand = JSON.parse(values.startCommand) as unknown;
-          const buildCommand = JSON.parse(values.buildCommand) as unknown;
-          const environment = JSON.parse(values.environment) as unknown;
-          if (!Array.isArray(startCommand) || startCommand.length === 0 || !startCommand.every((part) => typeof part === 'string')) throw new Error('Start command must be a JSON array of strings.');
-          if (buildCommand !== null && (!Array.isArray(buildCommand) || !buildCommand.every((part) => typeof part === 'string'))) throw new Error('Build command must be null or a JSON array of strings.');
-          if (!environment || typeof environment !== 'object' || Array.isArray(environment) || !Object.values(environment).every((value) => typeof value === 'string')) throw new Error('Environment must be a JSON object with string values.');
-          runtimePatch.startCommand = startCommand as string[];
-          runtimePatch.buildCommand = buildCommand as string[] | null;
-          runtimePatch.environment = environment as Record<string, string>;
-        }
-        if (site.type === 'php') {
-          if (typeof values.phpUploadLimitMb !== 'number' || values.phpUploadLimitMb < 1 || values.phpUploadLimitMb > 1024) throw new Error('PHP upload limit must be from 1 to 1024 MiB.');
-          if (typeof values.phpExecutionLimitSeconds !== 'number' || values.phpExecutionLimitSeconds < 10 || values.phpExecutionLimitSeconds > 600) throw new Error('PHP execution limit must be from 10 to 600 seconds.');
-          runtimePatch.phpUploadLimitMb = values.phpUploadLimitMb;
-          runtimePatch.phpExecutionLimitSeconds = values.phpExecutionLimitSeconds;
-        }
-        if (directHttps && Boolean(values.tlsCertificatePath.trim()) !== Boolean(values.tlsKeyPath.trim())) throw new Error('Set both TLS file paths, or clear both.');
-        if (directHttps && values.forceHttps && (!values.tlsCertificatePath.trim() || !values.tlsKeyPath.trim())) throw new Error('Add a certificate and private key before forcing HTTPS.');
-        void onUpdate(site.id, { name: values.name.trim(), domains: values.domains.split(',').map((domain) => domain.trim()).filter(Boolean), documentRoot: values.documentRoot,
-          indexFiles: values.indexFiles.split(',').map((file) => file.trim()).filter(Boolean), errorPage404: values.errorPage404.trim(), spaFallback: values.spaFallback,
-          ...(directHttps ? { tlsCertificatePath: values.tlsCertificatePath.trim(), tlsKeyPath: values.tlsKeyPath.trim(), forceHttps: values.forceHttps } : {}),
-          ...runtimePatch });
-      } catch (error) { notifyError(error); }
-    })}>
-      <Stack gap="md">
-        <TextInput label="Website name" required {...form.getInputProps('name')} />
-        <TextInput label="Domains" description="Separate hostnames with commas." required {...form.getInputProps('domains')} />
-        <TextInput label="Document root" description="Relative to the website files directory. Leave empty to use the site root." {...form.getInputProps('documentRoot')} />
-        <TextInput label="Index files" description="Ordered filenames, separated by commas." required {...form.getInputProps('indexFiles')} />
-        <TextInput label="Custom 404 page" description="Optional filename inside the document root, such as 404.html." {...form.getInputProps('errorPage404')} />
-        {directHttps ? <><TextInput label="TLS certificate file" description="Optional PEM certificate chain path readable by Nginx. Leave both TLS paths empty when TLS terminates at an external proxy." placeholder="/etc/letsencrypt/live/example.com/fullchain.pem" {...form.getInputProps('tlsCertificatePath')} /><TextInput label="TLS private key file" description="Private key path readable by Nginx. The panel stores only this path." placeholder="/etc/letsencrypt/live/example.com/privkey.pem" {...form.getInputProps('tlsKeyPath')} /><Group justify="space-between"><div><Text fw={600} size="sm">Redirect HTTP to HTTPS</Text><Text c="dimmed" size="xs">Forwarded protocol headers are honored only from addresses in PANEL_TRUST_PROXY.</Text></div><Button type="button" disabled={!form.values.tlsCertificatePath.trim() || !form.values.tlsKeyPath.trim()} variant={form.values.forceHttps ? 'filled' : 'default'} onClick={() => form.setFieldValue('forceHttps', !form.values.forceHttps)}>{form.values.forceHttps ? 'Enabled' : 'Disabled'}</Button></Group></> : <Alert color="gray" title="TLS handled by your proxy">This environment does not open a direct HTTPS listener. Configure certificates and HTTPS termination on your external reverse proxy or Cloudflare Tunnel.</Alert>}
-        {(site.type === 'node' || site.type === 'nextjs') && <><Textarea label="Start command (JSON array)" description={'Example: ["node", "server.js"]'} minRows={2} {...form.getInputProps('startCommand')} /><Textarea label="Build command (JSON array or null)" description="Saved for the build workflow. Use null to skip builds." minRows={2} {...form.getInputProps('buildCommand')} /><Textarea label="Environment (JSON object)" description={'Example: {"NODE_ENV": "production"}'} minRows={3} {...form.getInputProps('environment')} /></>}
-        {site.type === 'php' && <Group grow><NumberInput label="PHP upload limit (MiB)" min={1} max={1024} step={1} {...form.getInputProps('phpUploadLimitMb')} /><NumberInput label="PHP execution limit (seconds)" min={10} max={600} step={10} {...form.getInputProps('phpExecutionLimitSeconds')} /></Group>}
-        {site.type === 'static' && <Group justify="space-between"><div><Text fw={600} size="sm">Single page application fallback</Text><Text c="dimmed" size="xs">Send unknown routes to index.html.</Text></div><Button type="button" variant={form.values.spaFallback ? 'filled' : 'default'} onClick={() => form.setFieldValue('spaFallback', !form.values.spaFallback)}>{form.values.spaFallback ? 'Enabled' : 'Disabled'}</Button></Group>}
-        <Group justify="flex-end"><Button type="submit" loading={busy}>Save settings</Button></Group>
-      </Stack>
-    </form>
-    <Divider />
-    <Group justify="space-between"><div><Text fw={600} size="sm">Website enabled</Text><Text c="dimmed" size="xs">Disabled sites are removed from generated routing.</Text></div><Button loading={busy} variant="default" onClick={() => void onUpdate(site.id, { enabled: !site.enabled })}>{site.enabled ? 'Disable' : 'Enable'}</Button></Group>
-  </Stack>;
+  const [spaFallback, setSpaFallback] = useState(site.spaFallback);
+  const [forceHttps, setForceHttps] = useState(site.forceHttps);
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = new FormData(event.currentTarget); const value = (key: string) => String(form.get(key) ?? '');
+    try {
+      const documentRoot = value('documentRoot');
+      if (documentRoot.startsWith('/') || documentRoot.split('/').includes('..')) throw new Error('Use a relative document root inside the website.');
+      const patch: WebsitePatch = { name: value('name').trim(), domains: value('domains').split(',').map((v) => v.trim()).filter(Boolean), documentRoot, indexFiles: value('indexFiles').split(',').map((v) => v.trim()).filter(Boolean), errorPage404: value('errorPage404').trim(), spaFallback };
+      if (directHttps) { const cert = value('tlsCertificatePath').trim(), key = value('tlsKeyPath').trim(); if (Boolean(cert) !== Boolean(key) || (forceHttps && !cert)) throw new Error('Set both TLS paths before enabling HTTPS redirects.'); Object.assign(patch, { tlsCertificatePath: cert, tlsKeyPath: key, forceHttps }); }
+      if (site.type === 'node' || site.type === 'nextjs') { const start = JSON.parse(value('startCommand')), build = JSON.parse(value('buildCommand')), env = JSON.parse(value('environment')); if (!Array.isArray(start) || !start.length || !start.every((x) => typeof x === 'string') || (build !== null && (!Array.isArray(build) || !build.every((x) => typeof x === 'string'))) || !env || Array.isArray(env) || typeof env !== 'object' || !Object.values(env).every((x) => typeof x === 'string')) throw new Error('Commands must be string arrays and environment must be a string object.'); Object.assign(patch, { startCommand: start, buildCommand: build, environment: env }); }
+      if (site.type === 'php') Object.assign(patch, { phpUploadLimitMb: Number(value('phpUploadLimitMb')), phpExecutionLimitSeconds: Number(value('phpExecutionLimitSeconds')) });
+      void onUpdate(site.id, patch);
+    } catch (error) { notifyError(error); }
+  }
+  return <div className="card" style={{ maxWidth: 760 }}><div className="card-body"><h2 className="h4 mb-3">Website settings</h2><form className="d-grid gap-3" onSubmit={submit}>
+    <Field label="Website name" name="name" defaultValue={site.name} required /><Field label="Domains" name="domains" defaultValue={site.domains.join(', ')} help="Separate hostnames with commas." required /><Field label="Document root" name="documentRoot" defaultValue={site.documentRoot} help="Relative to the website files directory." /><Field label="Index files" name="indexFiles" defaultValue={site.indexFiles.join(', ')} required /><Field label="Custom 404 page" name="errorPage404" defaultValue={site.errorPage404 ?? ''} />
+    {directHttps ? <><Field label="TLS certificate file" name="tlsCertificatePath" defaultValue={site.tlsCertificatePath ?? ''} /><Field label="TLS private key file" name="tlsKeyPath" defaultValue={site.tlsKeyPath ?? ''} /><div className="form-check"><input className="form-check-input" id="force-https" type="checkbox" checked={forceHttps} onChange={(e) => setForceHttps(e.currentTarget.checked)} /><label className="form-check-label" htmlFor="force-https">Redirect HTTP to HTTPS</label></div></> : <div className="alert alert-secondary mb-0">TLS is handled by the external proxy or Cloudflare Tunnel.</div>}
+    {(site.type === 'node' || site.type === 'nextjs') && <><TextAreaField label="Start command (JSON array)" name="startCommand" value={JSON.stringify(site.startCommand ? JSON.parse(site.startCommand) : site.type === 'nextjs' ? ['npm', 'run', 'start'] : ['node', 'server.js'], null, 2)} /><TextAreaField label="Build command (JSON array or null)" name="buildCommand" value={JSON.stringify(site.buildCommand ? JSON.parse(site.buildCommand) : ['npm', 'run', 'build'], null, 2)} /><TextAreaField label="Environment (JSON object)" name="environment" value={JSON.stringify(site.environment ?? {}, null, 2)} /></>}
+    {site.type === 'php' && <div className="row"><div className="col"><Field label="PHP upload limit (MiB)" name="phpUploadLimitMb" type="number" defaultValue={String(site.phpUploadLimitMb)} min="1" max="1024" /></div><div className="col"><Field label="PHP execution limit (seconds)" name="phpExecutionLimitSeconds" type="number" defaultValue={String(site.phpExecutionLimitSeconds)} min="10" max="600" /></div></div>}
+    {site.type === 'static' && <div className="form-check"><input className="form-check-input" id="spa-fallback" type="checkbox" checked={spaFallback} onChange={(e) => setSpaFallback(e.currentTarget.checked)} /><label className="form-check-label" htmlFor="spa-fallback">Single page application fallback</label></div>}
+    <button className="btn btn-primary justify-self-start" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button></form><hr /><div className="d-flex justify-content-between align-items-center"><div><strong>Website enabled</strong><div className="small text-body-secondary">Disabled sites are removed from generated routing.</div></div><button className="btn btn-outline-secondary" disabled={busy} onClick={() => void onUpdate(site.id, { enabled: !site.enabled })}>{site.enabled ? 'Disable' : 'Enable'}</button></div></div></div>;
 }
+function Field({ label, name, defaultValue, help, required, type = 'text', min, max }: { label: string; name: string; defaultValue: string; help?: string; required?: boolean; type?: string; min?: string; max?: string }) { const id = `field-${name}`; return <div><label className="form-label" htmlFor={id}>{label}</label><input className="form-control" id={id} name={name} type={type} defaultValue={defaultValue} required={required} min={min} max={max} />{help && <div className="form-text">{help}</div>}</div>; }
+function TextAreaField({ label, name, value }: { label: string; name: string; value: string }) { const id = `field-${name}`; return <div><label className="form-label" htmlFor={id}>{label}</label><textarea className="form-control font-monospace" rows={4} id={id} name={name} defaultValue={value} /></div>; }
+function ConfirmModal({ title, message, busy, onCancel, onConfirm }: { title: string; message: string; busy: boolean; onCancel: () => void; onConfirm: () => void }) { return <><div className="modal d-block" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div className="modal-dialog modal-dialog-centered"><div className="modal-content"><div className="modal-header"><h2 id="confirm-title" className="modal-title fs-5">{title}</h2><button className="btn-close" onClick={onCancel} aria-label="Close" /></div><div className="modal-body">{message}</div><div className="modal-footer"><button className="btn btn-outline-secondary" onClick={onCancel}>Cancel</button><button className="btn btn-danger" disabled={busy} onClick={onConfirm}>{busy ? 'Working…' : 'Delete'}</button></div></div></div></div><div className="modal-backdrop show" /></>; }
+
+
+function InputModal({ title, label, value, onCancel, onSubmit }: { title: string; label: string; value: string; onCancel: () => void; onSubmit: (value: string) => void }) { const [input, setInput] = useState(value); return <><div className="modal d-block" role="dialog" aria-modal="true" aria-labelledby="input-title"><div className="modal-dialog modal-dialog-centered"><form className="modal-content" onSubmit={(event) => { event.preventDefault(); onSubmit(input.trim()); }}><div className="modal-header"><h2 id="input-title" className="modal-title fs-5">{title}</h2><button type="button" className="btn-close" aria-label="Close" onClick={onCancel} /></div><div className="modal-body"><label className="form-label" htmlFor="dialog-input">{label}</label><input autoFocus className="form-control" id="dialog-input" value={input} onChange={(event) => setInput(event.currentTarget.value)} required /></div><div className="modal-footer"><button type="button" className="btn btn-outline-secondary" onClick={onCancel}>Cancel</button><button className="btn btn-primary" type="submit">Continue</button></div></form></div></div><div className="modal-backdrop show" /></>; }
