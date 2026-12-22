@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed native production serving of Vite JavaScript and CSS assets from the packaged `web/dist/assets` directory.
+
 ## 0.1.0 - 2026-12-21
 
 - First public release of Open Hosting Panel. Published the native installer archive and the multi-architecture GHCR image.
