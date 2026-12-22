@@ -29,7 +29,7 @@ cd open-hosting-panel
 docker compose -f compose.yaml up --build -d
 ```
 
-Open the panel through a local reverse proxy at `http://127.0.0.1:8080` and create the administrator account on first visit. Compose stores persistent data in the `panel-data` volume. It binds to loopback by default; configure HTTPS at your reverse proxy before exposing it publicly.
+Open `http://127.0.0.1:8080` on the server (or through an SSH tunnel or local reverse proxy) and create the administrator account on first visit. Compose stores persistent data in the `panel-data` volume. It binds to loopback by default; configure HTTPS at your reverse proxy before exposing it publicly.
 
 For the published image and native installer, see the [v0.1.0 release](https://github.com/bhatab/open-hosting-panel/releases/tag/v0.1.0). For supported Linux versions, upgrades, and service commands, see the [installation guide](docs/INSTALLATION.md).
 
