@@ -726,7 +726,8 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   if (process.env.NODE_ENV === 'production') {
     try {
-      await app.register(fastifyStatic, { root: config.webDistDir, prefix: '/assets/', immutable: true, maxAge: '1y' });
+      await app.register(fastifyStatic, { root: path.join(config.webDistDir, 'assets'), prefix: '/assets/', immutable: true, maxAge: '1y' });
+      app.get('/open-hosting-panel.svg', async (_request, reply) => reply.type('image/svg+xml').sendFile('open-hosting-panel.svg', config.webDistDir));
       app.get('/*', async (request, reply) => {
         if (request.url.startsWith('/api/')) return reply.code(404).send({ error: 'Not found' });
         return reply.type('text/html; charset=utf-8').sendFile('index.html', config.webDistDir);

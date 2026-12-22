@@ -197,7 +197,8 @@ describe('administrator and website API', () => {
   });
 
   it('serves allowed static assets and rejects non-canonical paths outside the asset root', async () => {
-    writeFileSync(path.join(process.env.PANEL_WEB_DIST!, 'app.js'), 'window.appReady = true;');
+    mkdirSync(path.join(process.env.PANEL_WEB_DIST!, 'assets'), { recursive: true });
+    writeFileSync(path.join(process.env.PANEL_WEB_DIST!, 'assets', 'app.js'), 'window.appReady = true;');
     writeFileSync(path.join(testData, 'private.txt'), 'private data');
     const asset = await app.inject({ method: 'GET', url: '/assets/app.js' });
     expect(asset.statusCode).toBe(200);
