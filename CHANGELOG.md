@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed native production serving of Vite JavaScript and CSS assets from the packaged `web/dist/assets` directory.
+- Fixed native production serving of Vite JavaScript and CSS assets from `web/dist/assets`, and serve the panel logo SVG as an image.
 
 ## 0.1.0 - 2026-12-21
 
