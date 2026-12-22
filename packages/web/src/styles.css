@@ -1,3 +1,14 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; background: var(--bs-body-bg); color: var(--bs-body-color); }
 .brand-logo { display: block; width: 28px; height: 28px; flex: 0 0 auto; }
+
+[data-bs-theme="dark"] .btn-outline-secondary {
+  --bs-btn-color: #adb5bd;
+  --bs-btn-border-color: #adb5bd;
+}
+
+[data-bs-theme="dark"] .nav-tabs .nav-link.active {
+  color: #f8f9fa;
+  background-color: #212529;
+  border-color: #495057 #495057 #212529;
+}
