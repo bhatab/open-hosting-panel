@@ -12,12 +12,16 @@ Native installs can manage Nginx routing, PHP-FPM, Node.js and Next.js applicati
 
 ## Install from a release
 
-Download the installer archive from the [latest GitHub release](https://github.com/bhatab/open-hosting-panel/releases). For v0.1.0:
+The release archive contains the application runtime. Get the matching installer script from the same tag, then download and install the archive:
 
 ```sh
+git clone --depth 1 --branch v0.1.0 https://github.com/bhatab/open-hosting-panel.git
+cd open-hosting-panel
 curl -fLO https://github.com/bhatab/open-hosting-panel/releases/download/v0.1.0/open-hosting-panel-0.1.0.tar.gz
 sudo ./install.sh open-hosting-panel-0.1.0.tar.gz
 ```
+
+Use the [latest GitHub release](https://github.com/bhatab/open-hosting-panel/releases) to select a newer version, and use the same version tag for the repository and archive.
 
 The installer installs Nginx, PHP-FPM, Composer, and ACL tools, creates the `hosting-panel` service account, and installs a systemd service when systemd is available. It takes over the default Nginx HTTP virtual host on port 80. Existing panel data and the environment file are preserved during upgrades.
 
