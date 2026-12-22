@@ -68,7 +68,7 @@ jobs:
           cookies=$(mktemp)
           setup=$(curl --fail --silent --show-error -c "$cookies" \
             -H 'content-type: application/json' \
-            -d '{"password":"a sufficiently long password"}' \
+            -d '{"username":"admin","password":"a sufficiently long password"}' \
             http://127.0.0.1:18080/api/auth/setup)
           csrf=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["csrfToken"])' "$setup")
           site=$(curl --fail --silent --show-error -b "$cookies" -c "$cookies" \
