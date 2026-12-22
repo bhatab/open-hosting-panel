@@ -1,14 +1,18 @@
-# Open Hosting Panel
+# Morrow Panel
 
-![Open Hosting Panel logo](packages/web/public/open-hosting-panel.svg)
+![Morrow Panel logo](packages/web/public/morrow-panel.svg)
 
-**A self-hosted control panel for website files, domains, and application hosting.** Open Hosting Panel is an open-source project released under the [MIT License](LICENSE). It supports native Debian and Ubuntu servers and restricted containers. The browser UI is built with React, TypeScript, Vite, and Mantine; the API uses Fastify and SQLite.
+**A self-hosted control panel for website files, domains, and application hosting.** Morrow Panel is an open-source project released under the [MIT License](LICENSE). It supports native Debian and Ubuntu servers and restricted containers. The web interface uses Bootstrap 5.3.9 components; the API uses Fastify and SQLite.
 
 Read [Contributing](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), and [Security](SECURITY.md) before opening a contribution or reporting a vulnerability.
 
+Bootstrap is distributed under its MIT license; see [third-party notices](third-party-licenses/Bootstrap.txt).
+
 ## Current state
 
-The app includes one-time administrator setup, password login, CSRF-protected sessions, administrator password changes that sign out other sessions, persistent website metadata, domain conflict checks, generated Nginx server blocks, and scoped file operations (single and multiple file uploads with progress and resumable chunks, download, directory creation, text editing, rename, delete, and guarded ZIP extraction). The panel has Websites and Settings sections, plus a Databases inventory when MariaDB management is enabled. Mantine follows the system color scheme by default; administrators can select and persist Light or Dark in Settings. Static, PHP, Node.js, and Next.js options are shown only when their host integrations are enabled. Native installs can optionally manage one localhost-only MariaDB database and user per website.
+The app includes one-time administrator setup with a username and password, CSRF-protected sessions, administrator password changes that sign out other sessions, persistent website metadata, domain conflict checks, generated Nginx server blocks, and scoped file operations (single and multiple file uploads with progress and resumable chunks, download, directory creation, text editing, rename, delete, and guarded ZIP extraction). The panel has Websites and Settings sections, plus a Databases inventory when MariaDB management is enabled. Static, PHP, Node.js, and Next.js options are shown only when their host integrations are enabled. Native installs can optionally manage one localhost-only MariaDB database and user per website.
+
+Node.js and Next.js applications have a persistent data directory at `.hosting-panel/data` inside their website root. The panel exposes its path through `PANEL_WEBSITE_DATA_DIR` to build and runtime commands. Keep SQLite files and other durable state there so deployments and release cleanup do not remove them. PHP and static applications can also store data below the website root, but must be configured to use a persistent path.
 
 The native installer targets Debian 12+ and Ubuntu 24.04+ with Node.js 22.13+ already installed. The packaged installer, static hostname routing, persistence, per-site Node process isolation, no-systemd PHP-FPM pools, Node deployment/rollback, PHP Composer deployment, and direct HTTPS with HTTP redirects passed integration tests on Debian 12 and Ubuntu 24.04, on ARM64 and AMD64 emulation. MariaDB creation, SQL access, isolation, deletion, and version 3 backup/restore passed on Debian 12 ARM64 without systemd. Restricted rootless Docker images passed on ARM64 and AMD64 with a read-only filesystem, no capabilities, persistent state, and static hostname routing; AMD64 was tested under emulation locally and on a native CI runner. GitHub Actions also passed native Ubuntu 24.04 systemd installation, service identity, restart persistence, and static hostname routing. MariaDB on Ubuntu/systemd hosts remains unverified. PHP-FPM uses systemd when available; without systemd, the privileged host helper reuses an existing FPM master or starts FPM with its packaged binary. Node.js/Next.js sites support saved start/build commands, environment settings, per-site processes, restart recovery, and retained deployment releases. Docker mode supports the panel and static websites; PHP, managed Node.js application runtimes, and MariaDB management require native host integration. Certificate issuance and renewal, and Cloudflare Tunnel software management are not implemented. A website marked **configured** does not mean Nginx is active or the website is publicly reachable. Hosted application code is for trusted administrator deployments only.
 
@@ -27,7 +31,7 @@ cp .env.example .env
 pnpm dev
 ```
 
-In another terminal, run the Vite UI with `pnpm dev:web`. The UI dev server proxies `/api` to `127.0.0.1:8080`. On first open, set an administrator password of at least 12 characters.
+In another terminal, run the Vite UI with `pnpm dev:web`. The UI dev server proxies `/api` to `127.0.0.1:8080`. On first open, choose a username and a password of at least 12 characters. Existing installations migrate the prior single administrator to the username `admin`.
 
 The API defaults to `127.0.0.1:8080` and stores SQLite metadata and website files under `./data`. To expose it to a reverse proxy, set `PANEL_HOST=0.0.0.0`. For production HTTPS, use `PANEL_SECURE_COOKIES=true` and configure `PANEL_TRUST_PROXY` only with the exact proxy addresses or CIDRs that are trusted to set forwarded headers.
 
@@ -95,21 +99,21 @@ pnpm test
 pnpm build
 ```
 
-ESLint checks the API, UI, tests, and Playwright configuration. The API tests use temporary storage, and the UI tests cover the browser API client and resumable uploads. `pnpm test:e2e` runs the Playwright administrator setup, website creation, file editing, settings, and password change flow after Chromium is installed with `pnpm exec playwright install chromium`. It also checks WCAG 2.2 AA rules on the setup, Websites, Files, and Settings views, checks keyboard access and a 390px viewport, and fails on browser console errors, page errors, or failed requests. GitHub Actions also verifies native systemd installation, service identity, restart persistence, and static hostname routing on Ubuntu 24.04. Run `pnpm build` first; Playwright starts the built API and the Vite development server. The production UI is written to `packages/web/dist` and served by the API when `NODE_ENV=production`.
+ESLint checks the API, UI, tests, and Playwright configuration. The API tests use temporary storage, and the UI tests cover the browser API client and resumable uploads. `pnpm test:e2e` runs the Playwright administrator setup, website creation, file editing, settings, and password change flow after Chromium is installed with `pnpm exec playwright install chromium`. It also checks WCAG 2.2 AA rules on the setup, Websites, Files, and Settings views, checks keyboard access and a 390px viewport, and fails on browser console errors, page errors, or failed requests. CI also defines a native systemd installer smoke for health, static routing, persistence, and service controls; that job has not run from this checkout. Run `pnpm build` first; Playwright starts the built API and the Vite development server. The production UI is written to `packages/web/dist` and served by the API when `NODE_ENV=production`.
 
 ## Native installation
 
 Build a versioned release archive from a checkout with Node.js 22.13+ and pnpm installed:
 
 ```sh
-./package-release.sh 0.1.0
-sudo ./install.sh open-hosting-panel-0.1.0.tar.gz
+./package-release.sh 0.2.0
+sudo ./install.sh morrow-panel-0.2.0.tar.gz
 ```
 
 MariaDB stays optional. To install the native MariaDB service and enable per-website database actions, append `--with-mariadb`:
 
 ```sh
-sudo ./install.sh open-hosting-panel-0.1.0.tar.gz --with-mariadb
+sudo ./install.sh morrow-panel-0.2.0.tar.gz --with-mariadb
 ```
 
 The installer supports Debian 12+ and Ubuntu 24.04+ on AMD64 and ARM64. It installs Nginx, PHP-FPM, Composer, and ACL tools; creates the `hosting-panel` system user; and installs a systemd service when systemd is available. Its sudo rule permits Nginx validation/reload, per-site account and PHP-FPM pool operations, fixed database operations, and application commands run as derived per-site users. It requires Node.js 22.13+ to be installed already. The installer takes over the Nginx default HTTP virtual host on port 80. It preserves the existing panel environment file and website data on upgrades. Re-running the active release reuses its installed files and refreshes host integration; an already-installed inactive release is not activated implicitly.
@@ -134,6 +138,15 @@ Open **Create website**, choose a type, and add each hostname that should route 
 
 For Node.js and Next.js, startup and ongoing health checks verify that the assigned local port accepts connections. Three consecutive failed checks mark the runtime unhealthy and trigger the bounded restart policy; process crashes also trigger up to five restart attempts with increasing delays. The dashboard's running state verifies local process readiness and does not verify an external DNS or tunnel route.
 
+Use `PANEL_WEBSITE_DATA_DIR` for durable app data, including SQLite files. For example:
+
+```js
+import path from 'node:path';
+const sqlitePath = path.join(process.env.PANEL_WEBSITE_DATA_DIR, 'app.sqlite');
+```
+
+The panel creates that directory with the website account as its owner, backs it up with website files, and keeps it when a new deployment replaces the active release.
+
 ### Start, update, and uninstall
 
 For a native installation, use systemd:
@@ -147,8 +160,8 @@ sudo systemctl stop hosting-panel.service
 To update a native installation, package a new version and pass its new archive to the installer. Keep the same data directory and environment file:
 
 ```sh
-./package-release.sh 0.1.1
-sudo ./install.sh open-hosting-panel-0.1.1.tar.gz
+./package-release.sh 0.2.0
+sudo ./install.sh morrow-panel-0.2.0.tar.gz
 ```
 
 For Docker, `docker compose -f compose.yaml up --build -d` rebuilds and replaces the panel container while preserving the named `panel-data` volume. `docker compose -f compose.yaml down` stops and removes the container but keeps that volume. Remove persistent data separately only after taking a backup.

@@ -4,7 +4,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 VERSION=${1:-$(node -p "require('./package.json').version")}
 STAGING_ROOT=${PANEL_RELEASE_STAGING_DIR:-"$ROOT/.release-staging"}
-STAGING="$STAGING_ROOT/open-hosting-panel-$VERSION"
+STAGING="$STAGING_ROOT/morrow-panel-$VERSION"
 DEPLOY_WORKSPACE="$STAGING_ROOT/.deploy-workspace-$VERSION"
 NODE_BIN=${PANEL_RELEASE_NODE_BIN:-$(command -v node)}
 [ -x "$NODE_BIN" ] || { echo "Node.js is unavailable: $NODE_BIN" >&2; exit 69; }
@@ -56,5 +56,5 @@ printf '%s\n' "$VERSION" > "$STAGING/VERSION"
 # interpret. Clear metadata from the staged copy only before creating a
 # portable release archive.
 if command -v xattr >/dev/null 2>&1; then xattr -cr "$STAGING" 2>/dev/null || true; fi
-tar --no-xattrs -C "$STAGING_ROOT" -czf "$ROOT/open-hosting-panel-$VERSION.tar.gz" "open-hosting-panel-$VERSION"
-printf 'Created %s\n' "$ROOT/open-hosting-panel-$VERSION.tar.gz"
+tar --no-xattrs -C "$STAGING_ROOT" -czf "$ROOT/morrow-panel-$VERSION.tar.gz" "morrow-panel-$VERSION"
+printf 'Created %s\n' "$ROOT/morrow-panel-$VERSION.tar.gz"

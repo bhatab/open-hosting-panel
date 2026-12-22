@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -109,7 +109,7 @@ afterAll(async () => {
 
 describe('native Node deployment lifecycle', () => {
   it('builds releases, switches live traffic, and restores a previous release', async () => {
-    const setup = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { password: 'a sufficiently long password' } });
+    const setup = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { username: 'admin', password: 'a sufficiently long password' } });
     expect(setup.statusCode).toBe(201);
     const cookie = setup.cookies.find((item) => item.name === 'panel_session')?.value;
     const csrf = setup.json().csrfToken as string;
@@ -131,7 +131,7 @@ describe('native Node deployment lifecycle', () => {
     expect(settings.statusCode).toBe(200);
     for (const [file, content] of [
       ['server.js', "const http=require('node:http');const fs=require('node:fs');http.createServer((_req,res)=>res.end(fs.readFileSync('built.txt','utf8'))).listen(Number(process.env.PORT),process.env.HOST);"],
-      ['build.js', "require('node:fs').writeFileSync('built.txt',process.env.BUILD_MARKER);"],
+      ['build.js', "const fs=require('node:fs');const path=require('node:path');fs.writeFileSync('built.txt',process.env.BUILD_MARKER);fs.mkdirSync(process.env.PANEL_WEBSITE_DATA_DIR,{recursive:true});const db=path.join(process.env.PANEL_WEBSITE_DATA_DIR,'app.sqlite');if(!fs.existsSync(db))fs.writeFileSync(db,'persistent-state');"],
     ]) {
       const saved = await app.inject({
         method: 'POST', url: `/api/websites/${websiteId}/files/text`, cookies: { panel_session: cookie! }, headers,
@@ -146,6 +146,8 @@ describe('native Node deployment lifecycle', () => {
     expect(first.statusCode).toBe(202);
     await waitForDeployment(cookie!, first.json().id as string, 'succeeded');
     await expectRuntimeResponse('release-one');
+    const dataFile = path.join(database.siteRoot(websiteId), '.hosting-panel', 'data', 'app.sqlite');
+    expect(readFileSync(dataFile, 'utf8')).toBe('persistent-state');
 
     const update = await app.inject({
       method: 'PATCH', url: `/api/websites/${websiteId}`, cookies: { panel_session: cookie! }, headers,
@@ -158,6 +160,7 @@ describe('native Node deployment lifecycle', () => {
     expect(second.statusCode).toBe(202);
     await waitForDeployment(cookie!, second.json().id as string, 'succeeded');
     await expectRuntimeResponse('release-two');
+    expect(readFileSync(dataFile, 'utf8')).toBe('persistent-state');
 
     const rollback = await app.inject({
       method: 'POST', url: `/api/websites/${websiteId}/deployments/${first.json().id}/rollback`,

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -46,6 +47,7 @@ let workingDirectory = siteRoot;
 if (mode === 'start' && runtime?.workingDirectory) workingDirectory = runtime.workingDirectory;
 if (mode === 'command' && requestedWorkingDirectory) workingDirectory = requestedWorkingDirectory;
 const resolvedRoot = path.resolve(siteRoot);
+await mkdir(path.join(resolvedRoot, '.hosting-panel', 'data'), { recursive: true, mode: 0o750 });
 const resolvedWorkingDirectory = path.resolve(workingDirectory);
 if (resolvedWorkingDirectory !== resolvedRoot && !resolvedWorkingDirectory.startsWith(`${resolvedRoot}${path.sep}`)) {
   process.stderr.write('Working directory is outside the website directory\n');
@@ -77,6 +79,7 @@ const child = spawn(executable, command.slice(1), {
       HOSTNAME: '127.0.0.1',
       PORT: String(runtime!.port),
       PANEL_WEBSITE_ID: siteId,
+      PANEL_WEBSITE_DATA_DIR: path.join(resolvedRoot, '.hosting-panel', 'data'),
     } : {}),
   },
   shell: false,

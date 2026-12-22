@@ -1,7 +1,7 @@
 {
   "name": "open-hosting-panel",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A self-hosted panel for managing websites and application deployments.",
   "license": "MIT",
   "engines": {

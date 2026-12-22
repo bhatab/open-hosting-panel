@@ -113,9 +113,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: ./package-release.sh 0.1.0-ci
+      - run: ./package-release.sh 0.2.0-ci
       - name: Verify native service under systemd
-        run: sudo /bin/sh tests/native-systemd-smoke.sh "$GITHUB_WORKSPACE/open-hosting-panel-0.1.0-ci.tar.gz"
+        run: sudo /bin/sh tests/native-systemd-smoke.sh "$GITHUB_WORKSPACE/morrow-panel-0.2.0-ci.tar.gz"
 
   native-node-no-systemd:
     runs-on: ubuntu-latest
@@ -134,7 +134,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: ./package-release.sh 0.1.0-ci
+      - run: ./package-release.sh 0.2.0-ci
       - name: Verify native install and runtime without systemd
         run: docker run --rm --platform linux/${{ matrix.arch }} --mount type=bind,src="$GITHUB_WORKSPACE",dst=/src,readonly node:24-bookworm /bin/sh /src/tests/native-node-no-systemd.sh
       - name: Verify optional MariaDB without systemd

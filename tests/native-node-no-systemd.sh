@@ -3,18 +3,18 @@ set -eu
 
 [ "$(id -u)" -eq 0 ] || { echo "Run this smoke test as root inside an isolated Debian container" >&2; exit 77; }
 [ ! -d /run/systemd/system ] || { echo "This smoke test requires a container without systemd" >&2; exit 1; }
-[ -f /src/open-hosting-panel-0.1.0-ci.tar.gz ] || { echo "The packaged release archive is missing" >&2; exit 1; }
+[ -f /src/morrow-panel-0.2.0-ci.tar.gz ] || { echo "The packaged release archive is missing" >&2; exit 1; }
 
 if [ "${PANEL_TEST_MARIADB:-false}" = true ]; then
-  /bin/sh /src/install.sh /src/open-hosting-panel-0.1.0-ci.tar.gz --with-mariadb
+  /bin/sh /src/install.sh /src/morrow-panel-0.2.0-ci.tar.gz --with-mariadb
 else
-  /bin/sh /src/install.sh /src/open-hosting-panel-0.1.0-ci.tar.gz
+  /bin/sh /src/install.sh /src/morrow-panel-0.2.0-ci.tar.gz
 fi
 # Re-running the active release must keep its files and persistent data intact.
 if [ "${PANEL_TEST_MARIADB:-false}" = true ]; then
-  /bin/sh /src/install.sh /src/open-hosting-panel-0.1.0-ci.tar.gz --with-mariadb
+  /bin/sh /src/install.sh /src/morrow-panel-0.2.0-ci.tar.gz --with-mariadb
 else
-  /bin/sh /src/install.sh /src/open-hosting-panel-0.1.0-ci.tar.gz
+  /bin/sh /src/install.sh /src/morrow-panel-0.2.0-ci.tar.gz
 fi
 [ ! -f /etc/systemd/system/hosting-panel.service ] || { echo "The installer wrote a systemd unit without systemd" >&2; exit 1; }
 if ! command -v openssl >/dev/null 2>&1; then
@@ -179,7 +179,7 @@ wait_for_panel
 umask 077
 cookies=/tmp/hosting-panel-launcher-cookies
 setup=$(curl --fail --silent --show-error -c "$cookies" -H 'content-type: application/json' \
-  -d '{"password":"a sufficiently long password"}' http://127.0.0.1:8081/api/auth/setup)
+  -d '{"username":"admin","password":"a sufficiently long password"}' http://127.0.0.1:8081/api/auth/setup)
 csrf=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).csrfToken)' "$setup")
 created_site=$(curl --fail --silent --show-error -b "$cookies" -c "$cookies" \
   -H "x-csrf-token: $csrf" -H 'content-type: application/json' \

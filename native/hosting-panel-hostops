@@ -151,6 +151,7 @@ case "${1:-}" in
     fi
     setfacl -m u:"$SITE_USER":--x,g:hosting-panel-nginx:--x "$DATA_DIR"
     chown -R "$SITE_USER:$SITE_USER" "$SITE_ROOT"
+    install -d -o "$SITE_USER" -g "$SITE_USER" -m 0750 "$SITE_ROOT/.hosting-panel/data"
     chmod 0711 "$SITE_PARENT"
     find "$SITE_ROOT" -type d -exec chmod 0750 {} +
     find "$SITE_ROOT" -type f -exec chmod 0640 {} +
@@ -274,8 +275,8 @@ EOF
     DB_SUFFIX=$(printf '%s' "$SITE_ID" | tr -d '-' | cut -c 1-32)
     DB_NAME="hp_$DB_SUFFIX"
     DB_USER="hp$DB_SUFFIX"
-    existing=$(printf "SELECT (SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '%s') + (SELECT COUNT(*) FROM mysql.user WHERE User = '%s' AND Host = 'localhost');\n" "$DB_NAME" "$DB_USER" | mariadb --protocol=socket --user=root --batch --skip-column-names 2>/dev/null) || {
-      echo "MariaDB preflight check failed" >&2
+    existing=$(printf "SELECT (SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '%s') + (SELECT COUNT(*) FROM mysql.user WHERE User = '%s' AND Host = 'localhost');\n" "$DB_NAME" "$DB_USER" | mariadb --protocol=socket --user=root --batch --skip-column-names) || {
+      echo "MariaDB preflight check failed: verify local root socket authentication and MariaDB service permissions" >&2
       exit 1
     }
     if [ "$existing" != 0 ]; then

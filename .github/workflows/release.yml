@@ -111,7 +111,7 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           set -eu
-          set -- "$TAG_NAME" "open-hosting-panel-$VERSION.tar.gz" \
+          set -- "$TAG_NAME" "morrow-panel-$VERSION.tar.gz" \
             --title "Open Hosting Panel $VERSION" --generate-notes --verify-tag
           case "$VERSION" in
             *-*) set -- "$@" --prerelease ;;
